@@ -16,18 +16,46 @@ public class AuthService
 
     public async Task<bool> RegisterUserAsync(RegisterUserRequest request)
     {
-        // Check if email exists
+        // ✅ التحقق من صيغة الإيميل
+        try
+        {
+            var addr = new System.Net.Mail.MailAddress(request.Email);
+            if (addr.Address != request.Email)
+                throw new Exception("Invalid email format.");
+        }
+        catch
+        {
+            throw new Exception("Invalid email format.");
+        }
+
+        // ✅ يجب أن يكون بريد Gmail
+        if (!request.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Email must be a Gmail address.");
+
+        // ✅ التحقق من قوة كلمة المرور
+        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8 ||
+            !request.Password.Any(char.IsUpper) ||
+            !request.Password.Any(char.IsLower) ||
+            !request.Password.Any(char.IsDigit) ||
+            !request.Password.Any(ch => "!@#$%^&*()_+-=[]{}|;:',.<>/?".Contains(ch)))
+        {
+            throw new Exception("Password must be at least 8 characters and contain uppercase, lowercase, number, and special character.");
+        }
+
+        // ✅ التحقق من الرقم الوطني: أرقام فقط
+        if (!request.NationalNumber.All(char.IsDigit))
+            throw new Exception("National number must contain digits only.");
+
+        // ✅ التحقق من التكرار
         if (await _context.Users.AnyAsync(u => u.Email == request.Email))
             throw new Exception("Email already registered.");
 
-        // Check if national number exists
         if (await _context.Users.AnyAsync(u => u.NationalNumber == request.NationalNumber))
             throw new Exception("National number already exists.");
 
-        // Hash password
+        // ✅ تشفير كلمة المرور
         var passwordHash = HashPassword(request.Password);
 
-        // Create new user
         var user = new User
         {
             FullName = request.FullName,
@@ -41,9 +69,8 @@ public class AuthService
         _context.Users.Add(user);
         await _context.SaveChangesAsync();
 
-        // Assign "User" role (Job Seeker)
+        // ✅ تعيين الدور "User"
         var role = await _context.Roles.FirstOrDefaultAsync(r => r.RoleName == "User");
-
         if (role == null)
             throw new Exception("User role not found.");
 
@@ -59,6 +86,7 @@ public class AuthService
 
         return true;
     }
+
 
     private string HashPassword(string password)
     {
