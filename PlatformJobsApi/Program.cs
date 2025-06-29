@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.Models;
+using PlatformJobsApi.Repositories.Interfaces;
+using PlatformJobsApi.Repositories;
 using System;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,6 +20,9 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddDbContext<PlatformJobsContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
 );
+
+builder.Services.AddScoped<IUserRepository, UserRepository>();
+
 
 var app = builder.Build();
 

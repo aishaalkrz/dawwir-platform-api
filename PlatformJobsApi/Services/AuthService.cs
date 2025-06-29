@@ -4,13 +4,16 @@ using System.Text;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Auth;
 using PlatformJobsApi.Models;
+using PlatformJobsApi.Repositories.Interfaces;
 
 public class AuthService
 {
     private readonly PlatformJobsContext _context;
+    private readonly IUserRepository _userRepository;
 
-    public AuthService(PlatformJobsContext context)
+    public AuthService(IUserRepository userRepository, PlatformJobsContext context)
     {
+        _userRepository = userRepository;
         _context = context;
     }
 
@@ -46,12 +49,12 @@ public class AuthService
         if (!request.NationalNumber.All(char.IsDigit))
             throw new Exception("National number must contain digits only.");
 
-        // ✅ التحقق من التكرار
-        if (await _context.Users.AnyAsync(u => u.Email == request.Email))
+        if (await _userRepository.EmailExistsAsync(request.Email))
             throw new Exception("Email already registered.");
 
-        if (await _context.Users.AnyAsync(u => u.NationalNumber == request.NationalNumber))
+        if (await _userRepository.NationalNumberExistsAsync(request.NationalNumber))
             throw new Exception("National number already exists.");
+
 
         // ✅ تشفير كلمة المرور
         var passwordHash = HashPassword(request.Password);
@@ -61,13 +64,12 @@ public class AuthService
             FullName = request.FullName,
             Email = request.Email,
             NationalNumber = request.NationalNumber,
-            PasswordHash = passwordHash,
+            PasswordHash = HashPassword(request.Password),
             CreatedAt = DateTime.UtcNow,
             IsActive = true
         };
 
-        _context.Users.Add(user);
-        await _context.SaveChangesAsync();
+        await _userRepository.AddAsync(user);
 
         // ✅ تعيين الدور "User"
         var role = await _context.Roles.FirstOrDefaultAsync(r => r.RoleName == "User");
