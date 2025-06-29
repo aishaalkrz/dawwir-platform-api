@@ -8,13 +8,14 @@ using PlatformJobsApi.Repositories.Interfaces;
 
 public class AuthService
 {
-    private readonly PlatformJobsContext _context;
+    
     private readonly IUserRepository _userRepository;
+    private readonly IUserRoleRepository _userRoleRepository;
 
-    public AuthService(IUserRepository userRepository, PlatformJobsContext context)
+    public AuthService(IUserRepository userRepository, IUserRoleRepository userRoleRepository)
     {
         _userRepository = userRepository;
-        _context = context;
+        _userRoleRepository = userRoleRepository;
     }
 
     public async Task<bool> RegisterUserAsync(RegisterUserRequest request)
@@ -72,7 +73,7 @@ public class AuthService
         await _userRepository.AddAsync(user);
 
         // ✅ تعيين الدور "User"
-        var role = await _context.Roles.FirstOrDefaultAsync(r => r.RoleName == "User");
+        var role = await _userRoleRepository.GetRoleByNameAsync("User");
         if (role == null)
             throw new Exception("User role not found.");
 
@@ -83,8 +84,8 @@ public class AuthService
             AssignedAt = DateTime.UtcNow
         };
 
-        _context.UserRoles.Add(userRole);
-        await _context.SaveChangesAsync();
+        await _userRoleRepository.AddUserRoleAsync(userRole);
+      
 
         return true;
     }
