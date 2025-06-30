@@ -24,6 +24,15 @@ namespace PlatformJobsApi.Repositories
             _context.UserRoles.Add(userRole);
             await _context.SaveChangesAsync();
         }
+
+        public async Task<List<Role>> GetSystemRolesForUserAsync(int userId)
+        {
+            return await _context.UserRoles
+                .Where(ur => ur.UserId == userId && ur.RevokedAt == null)
+                .Select(ur => ur.Role)
+                .Where(r => r.RoleScope == "System")
+                .ToListAsync();
+        }
     }
 
 }
