@@ -24,6 +24,7 @@ builder.Services.AddDbContext<PlatformJobsContext>(options =>
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IUserRoleRepository, UserRoleRepository>();
 builder.Services.AddScoped<ICompanyUserRepository, CompanyUserRepository>();
+builder.Services.AddScoped<ICompanyRepository, CompanyRepository>();
 
 
 
