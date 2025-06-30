@@ -29,10 +29,12 @@ namespace PlatformJobsApi.Repositories
         {
             return await _context.UserRoles
                 .Where(ur => ur.UserId == userId && ur.RevokedAt == null)
+                .Include(ur => ur.Role)
+                .Where(ur => ur.Role.RoleScope == "System")
                 .Select(ur => ur.Role)
-                .Where(r => r.RoleScope == "System")
                 .ToListAsync();
         }
+
     }
 
 }
