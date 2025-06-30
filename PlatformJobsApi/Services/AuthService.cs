@@ -106,12 +106,12 @@ public class AuthService
 
     public async Task<bool> RegisterCompanyWithOwnerAsync(RegisterCompanyRequest request)
     {
-        // ✅ التحقق من الإيميل
+        // ✅ تحقق من الإيميل
         var addr = new System.Net.Mail.MailAddress(request.Email);
         if (addr.Address != request.Email || !request.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase))
             throw new Exception("Email must be a valid Gmail address.");
 
-        // ✅ التحقق من كلمة المرور
+        // ✅ تحقق من كلمة المرور
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8 ||
             !request.Password.Any(char.IsUpper) ||
             !request.Password.Any(char.IsLower) ||
@@ -121,18 +121,18 @@ public class AuthService
             throw new Exception("Password must contain uppercase, lowercase, number, and special character.");
         }
 
-        // ✅ التحقق من الرقم الوطني
+        // ✅ تحقق من الرقم الوطني
         if (!request.NationalNumber.All(char.IsDigit))
             throw new Exception("National number must contain digits only.");
 
-        // ✅ تحقق من تكرار المستخدم
+        // ✅ تحقق من وجود المستخدم
         if (await _userRepository.EmailExistsAsync(request.Email))
             throw new Exception("Email already registered.");
 
         if (await _userRepository.NationalNumberExistsAsync(request.NationalNumber))
             throw new Exception("National number already registered.");
 
-        // ✅ تحقق من اسم الشركة والبريد
+        // ✅ تحقق من اسم الشركة والإيميل
         if (await _companyRepository.CompanyNameExistsAsync(request.CompanyName))
             throw new Exception("Company name already exists.");
 
@@ -151,18 +151,20 @@ public class AuthService
         };
         await _userRepository.AddAsync(user);
 
-        // ✅ تعيين الدور "Company" (دور النظام)
-        var companySystemRole = await _userRoleRepository.GetRoleByNameAsync("Company");
-        if (companySystemRole == null)
-            throw new Exception("System role 'Company' not found.");
-
-        var userSystemRole = new UserRole
+        // ✅ تعيين الدور "User"
+        var userRole = new UserRole
         {
             UserId = user.UserId,
-            RoleId = companySystemRole.RoleId,
+            RoleId = (await _userRoleRepository.GetRoleByNameAsync("User")).RoleId,
             AssignedAt = DateTime.UtcNow
         };
-        await _userRoleRepository.AddUserRoleAsync(userSystemRole);
+        await _userRoleRepository.AddUserRoleAsync(userRole);
+
+        // ✅ تحقق من قيمة SizeRange
+        var allowedSizes = new[] { "1-10", "11-50", "51-200", "201-500", "501-1000", "1000+", "10000+" };
+        if (!allowedSizes.Contains(request.SizeRange))
+            throw new Exception("Invalid size range. Allowed values: " + string.Join(", ", allowedSizes));
+
 
         // ✅ إنشاء الشركة
         var company = new Company
@@ -173,14 +175,17 @@ public class AuthService
             AddressState = request.State,
             AddressCountry = request.Country,
             Website = request.Website,
-            Email = request.Email
-        };
-        await _companyRepository.AddCompanyAsync(company);
+            Email = request.Email,
+            SizeRange = request.SizeRange
 
-        // ✅ ربط المستخدم بالشركة كمالك (دور داخل الشركة)
+        };
+
+        // ✅ بعد الحفظ نحصل على CompanyId
+        company = await _companyRepository.AddCompanyAsync(company);
+
+        // ✅ ربط المستخدم كـ "Owner" للشركة
         var ownerRole = await _userRoleRepository.GetRoleByNameAsync("Owner");
-        if (ownerRole == null)
-            throw new Exception("Company role 'Owner' not found.");
+
 
         var companyUser = new CompanyUser
         {
@@ -193,6 +198,8 @@ public class AuthService
 
         return true;
     }
+
+
 
 
 }

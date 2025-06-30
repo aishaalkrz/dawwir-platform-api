@@ -6,6 +6,6 @@ namespace PlatformJobsApi.Repositories.Interfaces
     {
         Task<bool> CompanyNameExistsAsync(string name);
         Task<bool> EmailExistsAsync(string email);
-        Task AddCompanyAsync(Company company);
+        Task<Company> AddCompanyAsync(Company company);
     }
 }
