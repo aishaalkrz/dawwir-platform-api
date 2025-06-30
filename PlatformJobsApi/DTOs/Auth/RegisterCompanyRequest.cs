@@ -15,5 +15,7 @@
         public string State { get; set; } = null!;
         public string Country { get; set; } = null!;
         public string Website { get; set; } = null!;
+        public string SizeRange { get; set; } = null!;
+
     }
 }
