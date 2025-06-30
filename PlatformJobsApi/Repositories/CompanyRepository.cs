@@ -25,11 +25,13 @@ namespace PlatformJobsApi.Repositories
             return await _context.Companies.AnyAsync(c => c.CompanyName == name);
         }
 
-        public async Task AddCompanyAsync(Company company)
+        public async Task<Company> AddCompanyAsync(Company company)
         {
             _context.Companies.Add(company);
             await _context.SaveChangesAsync();
+            return company; 
         }
+
     }
 
 }

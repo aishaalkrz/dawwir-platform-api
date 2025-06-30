@@ -26,4 +26,18 @@ public class AuthController : ControllerBase
             return BadRequest(new { error = ex.Message });
         }
     }
+
+    [HttpPost("register-company")]
+    public async Task<IActionResult> RegisterCompany([FromBody] RegisterCompanyRequest request)
+    {
+        try
+        {
+            var result = await _authService.RegisterCompanyWithOwnerAsync(request);
+            return result ? Ok("Company registered successfully.") : BadRequest("Registration failed.");
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
 }
