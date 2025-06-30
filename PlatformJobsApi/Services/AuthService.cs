@@ -6,8 +6,10 @@ using PlatformJobsApi.DTOs.Auth;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Repositories;
+using PlatformJobsApi.Services.Interfaces;
+using PlatformJobsApi.DTOs.Auth.Login;
 
-public class AuthService
+public class AuthService : IAuthService
 {
 
     private readonly IUserRepository _userRepository;
@@ -199,7 +201,36 @@ public class AuthService
         return true;
     }
 
+    public async Task<LoginResponseDto> LoginAsync(LoginRequestDto request)
+    {
+        // ✅ جلب المستخدم بالإيميل
+        var user = await _userRepository.GetByEmailAsync(request.Email);
 
+        if (user == null || !VerifyPassword(request.Password, user.PasswordHash) || !user.IsActive)
+        {
+            throw new UnauthorizedAccessException("Invalid email or password.");
+        }
+
+        // ✅ إنشاء الرد المبدئي (بدون صلاحيات حالياً)
+        var response = new LoginResponseDto
+        {
+            UserId = user.UserId,
+            FullName = user.FullName,
+            Email = user.Email,
+            Token = "PLACEHOLDER" // سيتم توليده في LOGIN-05
+        };
+
+        return response;
+    }
+
+    private bool VerifyPassword(string plainPassword, string hashedPassword)
+    {
+        using var sha = SHA256.Create();
+        var hashBytes = sha.ComputeHash(Encoding.UTF8.GetBytes(plainPassword));
+        var hashString = Convert.ToBase64String(hashBytes);
+
+        return hashString == hashedPassword;
+    }
 
 
 }
