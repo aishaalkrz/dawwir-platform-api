@@ -14,6 +14,12 @@ namespace PlatformJobsApi.Repositories
             _context = context;
         }
 
+        public async Task<bool> EmailExistsAsync(string email)
+        {
+            return await _context.Companies.AnyAsync(c => c.Email == email);
+        }
+
+
         public async Task<bool> CompanyNameExistsAsync(string name)
         {
             return await _context.Companies.AnyAsync(c => c.CompanyName == name);
