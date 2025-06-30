@@ -203,11 +203,10 @@ public class AuthService : IAuthService
 
     public async Task<LoginResponseDto> LoginAsync(LoginRequestDto request)
     {
-        // ✅ جلب المستخدم بالإيميل
+
         var user = await _userRepository.GetByEmailAsync(request.Email);
 
         if (user == null || !VerifyPassword(request.Password, user.PasswordHash) || !user.IsActive)
-        {
             throw new UnauthorizedAccessException("Invalid email or password.");
 
         // ✅ إنشاء الرد المبدئي (بدون صلاحيات حالياً)
@@ -216,11 +215,25 @@ public class AuthService : IAuthService
             UserId = user.UserId,
             FullName = user.FullName,
             Email = user.Email,
-            Token = "PLACEHOLDER" // سيتم توليده في LOGIN-05
+            Token = "PLACEHOLDER"
         };
+
+        // ✅ جلب الصلاحيات النظامية (System)
+        var systemRoles = await _userRoleRepository.GetSystemRolesForUserAsync(user.UserId);
+
+        foreach (var role in systemRoles)
+        {
+            response.Roles.Add(new RoleDto
+            {
+                RoleName = role.RoleName,
+                RoleScope = role.RoleScope,
+                CompanyId = null // لأنها صلاحية نظام
+            });
+        }
 
         return response;
     }
+
 
     private bool VerifyPassword(string plainPassword, string hashedPassword)
     {
