@@ -169,8 +169,9 @@ public class AuthService
             AddressState = request.State,
             AddressCountry = request.Country,
             Website = request.Website,
-            Email = request.Email
-       
+            Email = request.Email,
+            SizeRange = request.SizeRange
+
         };
 
         // ✅ بعد الحفظ نحصل على CompanyId
