@@ -209,7 +209,6 @@ public class AuthService : IAuthService
         if (user == null || !VerifyPassword(request.Password, user.PasswordHash) || !user.IsActive)
         {
             throw new UnauthorizedAccessException("Invalid email or password.");
-        }
 
         // ✅ إنشاء الرد المبدئي (بدون صلاحيات حالياً)
         var response = new LoginResponseDto
