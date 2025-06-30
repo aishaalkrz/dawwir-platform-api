@@ -209,7 +209,7 @@ public class AuthService : IAuthService
         if (user == null || !VerifyPassword(request.Password, user.PasswordHash) || !user.IsActive)
             throw new UnauthorizedAccessException("Invalid email or password.");
 
-        // ✅ إنشاء الرد المبدئي (بدون صلاحيات حالياً)
+
         var response = new LoginResponseDto
         {
             UserId = user.UserId,
@@ -218,7 +218,7 @@ public class AuthService : IAuthService
             Token = "PLACEHOLDER"
         };
 
-        // ✅ جلب الصلاحيات النظامية (System)
+        // ✅ أدوار النظام
         var systemRoles = await _userRoleRepository.GetSystemRolesForUserAsync(user.UserId);
 
         foreach (var role in systemRoles)
@@ -227,12 +227,17 @@ public class AuthService : IAuthService
             {
                 RoleName = role.RoleName,
                 RoleScope = role.RoleScope,
-                CompanyId = null // لأنها صلاحية نظام
+                CompanyId = null
             });
         }
 
+        // ✅ أدوار الشركات
+        var companyRoles = await _companyUserRepository.GetCompanyRolesForUserAsync(user.UserId);
+        response.Roles.AddRange(companyRoles); 
+
         return response;
     }
+
 
 
     private bool VerifyPassword(string plainPassword, string hashedPassword)
