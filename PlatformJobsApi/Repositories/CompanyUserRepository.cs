@@ -1,4 +1,6 @@
-﻿using PlatformJobsApi.Data;
+﻿using Microsoft.EntityFrameworkCore;
+using PlatformJobsApi.Data;
+using PlatformJobsApi.DTOs.Auth.Login;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 
@@ -18,6 +20,19 @@ namespace PlatformJobsApi.Repositories
             _context.CompanyUsers.Add(companyUser);
             await _context.SaveChangesAsync();
         }
+        public async Task<List<RoleDto>> GetCompanyRolesForUserAsync(int userId)
+        {
+            return await _context.CompanyUsers
+                .Where(cu => cu.UserId == userId)
+                .Select(cu => new RoleDto
+                {
+                    CompanyId = cu.CompanyId,
+                    RoleName = cu.Role.RoleName,
+                    RoleScope = cu.Role.RoleScope
+                })
+                .ToListAsync();
+        }
+
     }
 
 }
