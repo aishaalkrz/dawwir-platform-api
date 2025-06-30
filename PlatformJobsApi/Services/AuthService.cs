@@ -160,6 +160,12 @@ public class AuthService
         };
         await _userRoleRepository.AddUserRoleAsync(userRole);
 
+        // ✅ تحقق من قيمة SizeRange
+        var allowedSizes = new[] { "1-10", "11-50", "51-200", "201-500", "501-1000", "1000+", "10000+" };
+        if (!allowedSizes.Contains(request.SizeRange))
+            throw new Exception("Invalid size range. Allowed values: " + string.Join(", ", allowedSizes));
+
+
         // ✅ إنشاء الشركة
         var company = new Company
         {
