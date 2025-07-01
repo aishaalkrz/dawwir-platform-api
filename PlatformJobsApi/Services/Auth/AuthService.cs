@@ -8,6 +8,7 @@ using PlatformJobsApi.Repositories;
 using PlatformJobsApi.DTOs.Auth.Login;
 using PlatformJobsApi.DTOs.Auth.Register;
 using PlatformJobsApi.Services.Auth.Interfaces;
+using PlatformJobsApi.Services.Auth;
 
 public class AuthService : IAuthService
 {
@@ -16,13 +17,15 @@ public class AuthService : IAuthService
     private readonly IUserRoleRepository _userRoleRepository;
     private readonly ICompanyRepository _companyRepository;
     private readonly ICompanyUserRepository _companyUserRepository;
+    private readonly IJwtService _jwtService;
 
-    public AuthService(IUserRepository userRepository, IUserRoleRepository userRoleRepository , ICompanyRepository companyRepository , ICompanyUserRepository companyUserRepository)
+    public AuthService(IUserRepository userRepository, IUserRoleRepository userRoleRepository , ICompanyRepository companyRepository, ICompanyUserRepository companyUserRepository, IJwtService jwtService)
     {
         _userRepository = userRepository;
         _userRoleRepository = userRoleRepository;
         _companyRepository = companyRepository;
         _companyUserRepository = companyUserRepository;
+        _jwtService = jwtService;
     }
 
     public async Task<bool> RegisterUserAsync(RegisterUserRequest request)
@@ -214,11 +217,10 @@ public class AuthService : IAuthService
         {
             UserId = user.UserId,
             FullName = user.FullName,
-            Email = user.Email,
-            Token = "PLACEHOLDER"
+            Email = user.Email
         };
 
-        // ✅ أدوار النظام
+        // الأدوار النظامية
         var systemRoles = await _userRoleRepository.GetSystemRolesForUserAsync(user.UserId);
 
         foreach (var role in systemRoles)
@@ -231,9 +233,12 @@ public class AuthService : IAuthService
             });
         }
 
-        // ✅ أدوار الشركات
+        // أدوار الشركات
         var companyRoles = await _companyUserRepository.GetCompanyRolesForUserAsync(user.UserId);
-        response.Roles.AddRange(companyRoles); 
+        response.Roles.AddRange(companyRoles);
+
+        // ✅ توليد التوكن
+        response.Token = _jwtService.GenerateToken(user.UserId, user.Email, response.Roles);
 
         return response;
     }
