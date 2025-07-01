@@ -4,6 +4,8 @@ using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Repositories;
 using System;
+using PlatformJobsApi.Services.Auth.Interfaces;
+using PlatformJobsApi.Services.Auth;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,6 +17,8 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<IJwtService, JwtService>();
+
 
 
 builder.Services.AddDbContext<PlatformJobsContext>(options =>

@@ -1,6 +1,6 @@
 ﻿
 using Microsoft.AspNetCore.Mvc;
-using PlatformJobsApi.DTOs.Auth;
+using PlatformJobsApi.DTOs.Auth.Register;
 
 [ApiController]
 [Route("api/[controller]")]

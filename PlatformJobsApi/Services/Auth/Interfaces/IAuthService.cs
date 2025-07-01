@@ -1,7 +1,7 @@
-﻿using PlatformJobsApi.DTOs.Auth;
-using PlatformJobsApi.DTOs.Auth.Login;
+﻿using PlatformJobsApi.DTOs.Auth.Login;
+using PlatformJobsApi.DTOs.Auth.Register;
 
-namespace PlatformJobsApi.Services.Interfaces
+namespace PlatformJobsApi.Services.Auth.Interfaces
 {
     public interface IAuthService
     {

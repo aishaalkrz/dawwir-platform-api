@@ -1,4 +1,4 @@
-﻿namespace PlatformJobsApi.DTOs.Auth
+﻿namespace PlatformJobsApi.DTOs.Auth.Register
 {
     public class RegisterUserRequest
     {
