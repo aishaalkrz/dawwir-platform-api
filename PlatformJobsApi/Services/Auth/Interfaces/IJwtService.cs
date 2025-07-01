@@ -1,6 +1,6 @@
 ﻿using PlatformJobsApi.DTOs.Auth.Login;
 
-namespace PlatformJobsApi.DTOs.Auth
+namespace PlatformJobsApi.Services.Auth.Interfaces
 {
     public interface IJwtService
     {

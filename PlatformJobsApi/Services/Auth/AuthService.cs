@@ -2,12 +2,12 @@
 using System.Security.Cryptography;
 using System.Text;
 using PlatformJobsApi.Data;
-using PlatformJobsApi.DTOs.Auth;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Repositories;
-using PlatformJobsApi.Services.Interfaces;
 using PlatformJobsApi.DTOs.Auth.Login;
+using PlatformJobsApi.DTOs.Auth.Register;
+using PlatformJobsApi.Services.Auth.Interfaces;
 
 public class AuthService : IAuthService
 {
