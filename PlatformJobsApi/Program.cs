@@ -6,6 +6,7 @@ using PlatformJobsApi.Repositories;
 using System;
 using PlatformJobsApi.Services.Auth.Interfaces;
 using PlatformJobsApi.Services.Auth;
+using PlatformJobsApi.Middlewares;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -41,6 +42,8 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+app.UseGlobalExceptionHandler();
 
 app.UseHttpsRedirection();
 
