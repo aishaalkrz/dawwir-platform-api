@@ -1,6 +1,8 @@
 ﻿
 using Microsoft.AspNetCore.Mvc;
+using PlatformJobsApi.DTOs.Auth.Login;
 using PlatformJobsApi.DTOs.Auth.Register;
+using PlatformJobsApi.Helpers;
 
 [ApiController]
 [Route("api/[controller]")]
@@ -38,6 +40,24 @@ public class AuthController : ControllerBase
         catch (Exception ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("login")]
+    public async Task<IActionResult> Login([FromBody] LoginRequestDto request)
+    {
+        try
+        {
+            var result = await _authService.LoginAsync(request);
+            return Ok(ApiResponse<LoginResponseDto>.Ok(result));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Unauthorized(ApiResponse<string>.Fail("Invalid email or password."));
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ApiResponse<string>.Fail("Something went wrong: " + ex.Message));
         }
     }
 }
