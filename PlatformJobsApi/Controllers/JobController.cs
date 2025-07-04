@@ -25,7 +25,7 @@ namespace PlatformJobsApi.Controllers
                 int userId = 1; // TODO: Extract from token (User.Identity)
 
                 var result = await _jobService.CreateJobAsync(userId, companyId, dto);
-                return Ok(ApiResponse<JobDto>.Ok(result));
+                return Ok(ApiResponse<JobDetailDto>.Ok(result));
             }
             catch (UnauthorizedAccessException ex)
             {
@@ -35,6 +35,13 @@ namespace PlatformJobsApi.Controllers
             {
                 return StatusCode(500, ApiResponse<string>.Fail("Something went wrong: " + ex.Message));
             }
+        }
+
+        [HttpGet("/api/companies/{companyId}/jobs")]
+        public async Task<IActionResult> GetCompanyJobs(int companyId)
+        {
+            var jobs = await _jobService.GetCompanyJobsAsync(companyId);
+            return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
         }
     }
 }
