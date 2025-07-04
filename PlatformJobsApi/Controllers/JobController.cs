@@ -37,7 +37,8 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
-        [HttpGet("/api/companies/{companyId}/jobs")]
+        [HttpGet("~/api/companies/{companyId}/jobs")]
+
         public async Task<IActionResult> GetCompanyJobs(int companyId)
         {
             var jobs = await _jobService.GetCompanyJobsAsync(companyId);
@@ -54,7 +55,7 @@ namespace PlatformJobsApi.Controllers
             return Ok(ApiResponse<JobDetailDto>.Ok(job));
         }
 
-        [HttpPut("api/jobs/{jobId}")]
+        [HttpPut("{jobId}")]
         public async Task<IActionResult> UpdateJob(int jobId, [FromBody] UpdateJobRequestDto dto)
         {
             // تأكيد تطابق الـ id في الرابط والجسم
@@ -69,6 +70,18 @@ namespace PlatformJobsApi.Controllers
                 return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
 
             return Ok(ApiResponse<string>.Ok("Job updated successfully."));
+        }
+
+        [HttpDelete("{jobId}")]
+        public async Task<IActionResult> DeleteJob(int jobId)
+        {
+            int userId = 1; // ❗ مؤقتًا من التوكن لاحقًا
+
+            var result = await _jobService.DeleteJobAsync(jobId, userId);
+            if (!result)
+                return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
+
+            return Ok(ApiResponse<string>.Ok("Job deleted successfully."));
         }
 
     }
