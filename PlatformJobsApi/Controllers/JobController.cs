@@ -6,7 +6,7 @@ using PlatformJobsApi.Services.Interfaces;
 namespace PlatformJobsApi.Controllers
 {
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/jobs")]
     public class JobController : ControllerBase
     {
         private readonly IJobService _jobService;
@@ -53,5 +53,23 @@ namespace PlatformJobsApi.Controllers
 
             return Ok(ApiResponse<JobDetailDto>.Ok(job));
         }
+
+        [HttpPut("api/jobs/{jobId}")]
+        public async Task<IActionResult> UpdateJob(int jobId, [FromBody] UpdateJobRequestDto dto)
+        {
+            // تأكيد تطابق الـ id في الرابط والجسم
+            if (jobId != dto.JobId)
+                return BadRequest(ApiResponse<string>.Fail("Mismatched job ID."));
+
+            // استخراج userId من التوكن (لاحقًا يجب ربطه بـ JwtClaims)
+            int ownerUserId = 1; // مؤقتًا
+
+            var result = await _jobService.UpdateJobAsync(jobId, ownerUserId, dto);
+            if (!result)
+                return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
+
+            return Ok(ApiResponse<string>.Ok("Job updated successfully."));
+        }
+
     }
 }
