@@ -7,6 +7,8 @@ using System;
 using PlatformJobsApi.Services.Auth.Interfaces;
 using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Middlewares;
+using PlatformJobsApi.Services.Interfaces;
+using PlatformJobsApi.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,6 +22,8 @@ builder.Services.AddSwaggerGen();
 
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
+builder.Services.AddScoped<IJobService, JobService>();
+
 
 
 
