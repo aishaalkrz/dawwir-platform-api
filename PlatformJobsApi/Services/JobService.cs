@@ -52,7 +52,7 @@ namespace PlatformJobsApi.Services
             {
                 JobId = job.JobId,
                 Title = job.Title,
-                CompanyName = "", // سيتم جلبها لاحقًا في Get
+                CompanyName = job.Company?.CompanyName, 
                 JobType = job.JobType,
                 ExperienceLevel = job.ExperienceLevel,
                 EducationLevel = job.EducationLevel,
@@ -71,7 +71,7 @@ namespace PlatformJobsApi.Services
             {
                 JobId = job.JobId,
                 Title = job.Title,
-                CompanyName = job.Company?.CompanyName ?? "",
+                CompanyName = job.Company?.CompanyName,
                 JobType = job.JobType,
                 ExperienceLevel = job.ExperienceLevel,
                 EducationLevel = job.EducationLevel,
@@ -92,7 +92,7 @@ namespace PlatformJobsApi.Services
             {
                 JobId = job.JobId,
                 Title = job.Title,
-                CompanyName = job.Company?.CompanyName ?? "",
+                CompanyName = job.Company?.CompanyName,
                 JobType = job.JobType,
                 ExperienceLevel = job.ExperienceLevel,
                 EducationLevel = job.EducationLevel,

@@ -1,0 +1,40 @@
+﻿using Microsoft.AspNetCore.Mvc;
+using PlatformJobsApi.DTOs.Jobs;
+using PlatformJobsApi.Helpers;
+using PlatformJobsApi.Services.Interfaces;
+
+namespace PlatformJobsApi.Controllers
+{
+    [ApiController]
+    [Route("api/[controller]")]
+    public class JobController : ControllerBase
+    {
+        private readonly IJobService _jobService;
+
+        public JobController(IJobService jobService)
+        {
+            _jobService = jobService;
+        }
+
+        [HttpPost("{companyId}")]
+        public async Task<IActionResult> CreateJob(int companyId, [FromBody] CreateJobRequestDto dto)
+        {
+            try
+            {
+                // ❗ مؤقتًا سنستخدم UserId ثابت (حتى يتم استخراج الـ UserId من JWT لاحقًا)
+                int userId = 1; // TODO: Extract from token (User.Identity)
+
+                var result = await _jobService.CreateJobAsync(userId, companyId, dto);
+                return Ok(ApiResponse<JobDto>.Ok(result));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(ApiResponse<string>.Fail(ex.Message));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ApiResponse<string>.Fail("Something went wrong: " + ex.Message));
+            }
+        }
+    }
+}
