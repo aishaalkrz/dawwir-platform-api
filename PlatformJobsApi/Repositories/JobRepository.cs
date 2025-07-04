@@ -33,8 +33,10 @@ namespace PlatformJobsApi.Repositories
         {
             return await _context.Jobs
                 .Where(j => j.CompanyId == companyId)
+                .Include(j => j.Company)
                 .ToListAsync();
         }
+
 
         public async Task UpdateJobAsync(Job job)
         {
