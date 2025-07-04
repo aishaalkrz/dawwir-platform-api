@@ -18,6 +18,7 @@ namespace PlatformJobsApi.Repositories
         {
             _context.Jobs.Add(job);
             await _context.SaveChangesAsync();
+            await _context.Entry(job).Reference(j => j.Company).LoadAsync();
             return job;
         }
 

@@ -17,9 +17,8 @@ namespace PlatformJobsApi.Services
             _companyUserRepository = companyUserRepository;
         }
 
-        public async Task<JobDto> CreateJobAsync(int ownerUserId, int companyId, CreateJobRequestDto dto)
+        public async Task<JobDetailDto> CreateJobAsync(int ownerUserId, int companyId, CreateJobRequestDto dto)
         {
-            // تحقق أن المستخدم هو Owner في هذه الشركة
             var isOwner = (await _companyUserRepository.GetCompanyRolesForUserAsync(ownerUserId))
                 .Any(r => r.CompanyId == companyId && r.RoleName == "Owner");
 
@@ -48,33 +47,41 @@ namespace PlatformJobsApi.Services
 
             job = await _jobRepository.AddJobAsync(job);
 
-            return new JobDto
+            return new JobDetailDto
             {
                 JobId = job.JobId,
                 Title = job.Title,
-                CompanyName = "", // سيتم جلبها لاحقًا في Get
+                CompanyName = job.Company?.CompanyName,
+                LocationCity = job.LocationCity,
+                LocationState = job.LocationState,
+                LocationCountry = job.LocationCountry,
+                IsRemote = job.IsRemote,
                 JobType = job.JobType,
                 ExperienceLevel = job.ExperienceLevel,
                 EducationLevel = job.EducationLevel,
                 JobStatus = job.JobStatus,
-                IsRemote = job.IsRemote,
                 PostedAt = job.PostedAt,
                 SalaryMin = job.SalaryMin,
-                SalaryMax = job.SalaryMax
+                SalaryMax = job.SalaryMax,
+                Description = job.Description,
+                Benefits = job.Benefits,
+                LanguagesRequired = job.LanguagesRequired,
+                Skills = null,      
+                Categories = null   
             };
         }
 
-        public async Task<List<JobDto>> GetCompanyJobsAsync(int companyId)
+
+        public async Task<List<JobSummaryDto>> GetCompanyJobsAsync(int companyId)
         {
             var jobs = await _jobRepository.GetJobsByCompanyIdAsync(companyId);
-            return jobs.Select(job => new JobDto
+            return jobs.Select(job => new JobSummaryDto
             {
                 JobId = job.JobId,
                 Title = job.Title,
-                CompanyName = job.Company?.CompanyName ?? "",
+                CompanyName = job.Company?.CompanyName,
                 JobType = job.JobType,
                 ExperienceLevel = job.ExperienceLevel,
-                EducationLevel = job.EducationLevel,
                 JobStatus = job.JobStatus,
                 IsRemote = job.IsRemote,
                 PostedAt = job.PostedAt,
@@ -83,16 +90,16 @@ namespace PlatformJobsApi.Services
             }).ToList();
         }
 
-        public async Task<JobDto?> GetJobByIdAsync(int jobId)
+        public async Task<JobDetailDto?> GetJobByIdAsync(int jobId)
         {
             var job = await _jobRepository.GetJobByIdAsync(jobId);
             if (job == null) return null;
 
-            return new JobDto
+            return new JobDetailDto
             {
                 JobId = job.JobId,
                 Title = job.Title,
-                CompanyName = job.Company?.CompanyName ?? "",
+                CompanyName = job.Company?.CompanyName,
                 JobType = job.JobType,
                 ExperienceLevel = job.ExperienceLevel,
                 EducationLevel = job.EducationLevel,
