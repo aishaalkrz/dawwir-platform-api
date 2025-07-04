@@ -84,5 +84,24 @@ namespace PlatformJobsApi.Controllers
             return Ok(ApiResponse<string>.Ok("Job deleted successfully."));
         }
 
+        [HttpPatch("{jobId}/status")]
+        public async Task<IActionResult> UpdateJobStatus(int jobId, [FromBody] UpdateJobStatusDto dto)
+        {
+            int ownerUserId = 1; 
+            try
+            {
+                var updated = await _jobService.UpdateJobStatusAsync(jobId, ownerUserId, dto.JobStatus);
+                if (!updated)
+                    return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
+
+                return Ok(ApiResponse<string>.Ok("Job status updated successfully."));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(ApiResponse<string>.Fail(ex.Message));
+            }
+        }
+
+
     }
 }
