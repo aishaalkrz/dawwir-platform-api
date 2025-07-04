@@ -43,5 +43,15 @@ namespace PlatformJobsApi.Controllers
             var jobs = await _jobService.GetCompanyJobsAsync(companyId);
             return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
         }
+
+        [HttpGet("{jobId}")]
+        public async Task<IActionResult> GetJobById(int jobId)
+        {
+            var job = await _jobService.GetJobByIdAsync(jobId);
+            if (job == null)
+                return NotFound(ApiResponse<string>.Fail("Job not found."));
+
+            return Ok(ApiResponse<JobDetailDto>.Ok(job));
+        }
     }
 }
