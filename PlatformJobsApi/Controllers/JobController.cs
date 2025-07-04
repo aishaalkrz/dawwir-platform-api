@@ -102,7 +102,7 @@ namespace PlatformJobsApi.Controllers
                 return Unauthorized(ApiResponse<string>.Fail(ex.Message));
             }
         }
-لن
+
 
 
     }
