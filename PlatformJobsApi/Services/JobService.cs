@@ -160,21 +160,22 @@ namespace PlatformJobsApi.Services
         }
 
 
-        public async Task<bool> UpdateJobStatusAsync(int jobId, int ownerUserId, string newStatus)
+        public async Task<bool> UpdateJobStatusAsync(int jobId, int ownerUserId, UpdateJobStatusDto dto)
         {
             var job = await _jobRepository.GetJobByIdAsync(jobId);
             if (job == null) return false;
 
             var isOwner = (await _companyUserRepository.GetCompanyRolesForUserAsync(ownerUserId))
-                .Any(r => r.CompanyId == job.CompanyId && r.RoleName == "Owner");
+               .Any(r => r.CompanyId == job.CompanyId && r.RoleName == "Owner");
 
             if (!isOwner)
                 throw new UnauthorizedAccessException("Only company owners can change job status.");
 
-            job.JobStatus = newStatus;
+            job.JobStatus = dto.JobStatus;
             await _jobRepository.UpdateJobAsync(job);
             return true;
         }
+
 
     }
 

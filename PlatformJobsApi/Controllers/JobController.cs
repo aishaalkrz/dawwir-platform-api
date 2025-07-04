@@ -75,9 +75,9 @@ namespace PlatformJobsApi.Controllers
         [HttpDelete("{jobId}")]
         public async Task<IActionResult> DeleteJob(int jobId)
         {
-            int userId = 1; // ❗ مؤقتًا من التوكن لاحقًا
+            int ownerUserId = 1; // ❗ مؤقتًا من التوكن لاحقًا
 
-            var result = await _jobService.DeleteJobAsync(jobId, userId);
+            var result = await _jobService.DeleteJobAsync(jobId, ownerUserId);
             if (!result)
                 return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
 
@@ -87,10 +87,11 @@ namespace PlatformJobsApi.Controllers
         [HttpPatch("{jobId}/status")]
         public async Task<IActionResult> UpdateJobStatus(int jobId, [FromBody] UpdateJobStatusDto dto)
         {
-            int ownerUserId = 1; 
+            int ownerUserId = 1; // ❗ لاحقًا استخرج من JWT
+
             try
             {
-                var updated = await _jobService.UpdateJobStatusAsync(jobId, ownerUserId, dto.JobStatus);
+                var updated = await _jobService.UpdateJobStatusAsync(jobId, ownerUserId, dto);
                 if (!updated)
                     return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
 
@@ -101,6 +102,7 @@ namespace PlatformJobsApi.Controllers
                 return Unauthorized(ApiResponse<string>.Fail(ex.Message));
             }
         }
+لن
 
 
     }
