@@ -80,6 +80,7 @@ namespace PlatformJobsApi.Services
                 JobId = job.JobId,
                 Title = job.Title,
                 CompanyName = job.Company?.CompanyName,
+                LocationCity = job.LocationCity,
                 JobType = job.JobType,
                 ExperienceLevel = job.ExperienceLevel,
                 JobStatus = job.JobStatus,

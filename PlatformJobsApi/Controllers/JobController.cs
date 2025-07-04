@@ -6,7 +6,7 @@ using PlatformJobsApi.Services.Interfaces;
 namespace PlatformJobsApi.Controllers
 {
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/jobs")]
     public class JobController : ControllerBase
     {
         private readonly IJobService _jobService;
@@ -25,7 +25,7 @@ namespace PlatformJobsApi.Controllers
                 int userId = 1; // TODO: Extract from token (User.Identity)
 
                 var result = await _jobService.CreateJobAsync(userId, companyId, dto);
-                return Ok(ApiResponse<JobDto>.Ok(result));
+                return Ok(ApiResponse<JobDetailDto>.Ok(result));
             }
             catch (UnauthorizedAccessException ex)
             {
@@ -36,5 +36,53 @@ namespace PlatformJobsApi.Controllers
                 return StatusCode(500, ApiResponse<string>.Fail("Something went wrong: " + ex.Message));
             }
         }
+
+        [HttpGet("~/api/companies/{companyId}/jobs")]
+
+        public async Task<IActionResult> GetCompanyJobs(int companyId)
+        {
+            var jobs = await _jobService.GetCompanyJobsAsync(companyId);
+            return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
+        }
+
+        [HttpGet("{jobId}")]
+        public async Task<IActionResult> GetJobById(int jobId)
+        {
+            var job = await _jobService.GetJobByIdAsync(jobId);
+            if (job == null)
+                return NotFound(ApiResponse<string>.Fail("Job not found."));
+
+            return Ok(ApiResponse<JobDetailDto>.Ok(job));
+        }
+
+        [HttpPut("{jobId}")]
+        public async Task<IActionResult> UpdateJob(int jobId, [FromBody] UpdateJobRequestDto dto)
+        {
+            // تأكيد تطابق الـ id في الرابط والجسم
+            if (jobId != dto.JobId)
+                return BadRequest(ApiResponse<string>.Fail("Mismatched job ID."));
+
+            // استخراج userId من التوكن (لاحقًا يجب ربطه بـ JwtClaims)
+            int ownerUserId = 1; // مؤقتًا
+
+            var result = await _jobService.UpdateJobAsync(jobId, ownerUserId, dto);
+            if (!result)
+                return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
+
+            return Ok(ApiResponse<string>.Ok("Job updated successfully."));
+        }
+
+        [HttpDelete("{jobId}")]
+        public async Task<IActionResult> DeleteJob(int jobId)
+        {
+            int userId = 1; // ❗ مؤقتًا من التوكن لاحقًا
+
+            var result = await _jobService.DeleteJobAsync(jobId, userId);
+            if (!result)
+                return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
+
+            return Ok(ApiResponse<string>.Ok("Job deleted successfully."));
+        }
+
     }
 }
