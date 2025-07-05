@@ -102,6 +102,13 @@ namespace PlatformJobsApi.Controllers
                 return Unauthorized(ApiResponse<string>.Fail(ex.Message));
             }
         }
+        [HttpGet("search")]
+        public async Task<IActionResult> SearchJobs([FromQuery] JobSearchDto filter)
+        {
+            var jobs = await _jobService.SearchJobsAsync(filter);
+            return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
+        }
+
 
 
 
