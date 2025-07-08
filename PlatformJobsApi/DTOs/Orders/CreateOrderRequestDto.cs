@@ -3,6 +3,6 @@
     public class CreateOrderRequestDto
     {
         public int JobId { get; set; }
-        public string? CoverLetter { get; set; }
+        public string? ResumePath { get; set; } 
     }
 }
