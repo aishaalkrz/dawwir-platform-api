@@ -9,6 +9,7 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task<List<Order>> GetOrdersByJobIdAsync(int jobId);
         Task<List<Order>> GetOrdersByCompanyIdAsync(int companyId);
         Task<List<Order>> GetOrdersByApplicantIdAsync(int userId);
+        Task<IEnumerable<Order>> GetOrdersByUserIdAsync(int userId);
         Task UpdateOrderStatusAsync(Order order);
     }
 }
