@@ -1,4 +1,5 @@
-﻿using PlatformJobsApi.Models;
+﻿using PlatformJobsApi.DTOs.Jobs;
+using PlatformJobsApi.Models;
 
 namespace PlatformJobsApi.Repositories.Interfaces
 {
@@ -9,5 +10,8 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task<List<Job>> GetJobsByCompanyIdAsync(int companyId);
         Task UpdateJobAsync(Job job);
         Task DeleteJobAsync(Job job);
+
+        Task<List<Job>> SearchJobsAsync(JobSearchDto searchDto); //Search
+
     }
 }

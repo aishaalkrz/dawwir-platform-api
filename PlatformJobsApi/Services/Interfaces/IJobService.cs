@@ -10,6 +10,8 @@ namespace PlatformJobsApi.Services.Interfaces
         Task<bool> UpdateJobAsync(int jobId, int ownerUserId, UpdateJobRequestDto dto);
         Task<bool> DeleteJobAsync(int jobId, int ownerUserId);
         Task<bool> UpdateJobStatusAsync(int jobId, int ownerUserId, UpdateJobStatusDto dto);
+        Task<List<JobSummaryDto>> SearchJobsAsync(JobSearchDto filter);
+
 
 
     }

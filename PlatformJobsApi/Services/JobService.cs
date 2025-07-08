@@ -175,6 +175,27 @@ namespace PlatformJobsApi.Services
             await _jobRepository.UpdateJobAsync(job);
             return true;
         }
+        //search
+        public async Task<List<JobSummaryDto>> SearchJobsAsync(JobSearchDto filter)
+        {
+            var jobs = await _jobRepository.SearchJobsAsync(filter);
+
+            return jobs.Select(job => new JobSummaryDto
+            {
+                JobId = job.JobId,
+                Title = job.Title,
+                CompanyName = job.Company?.CompanyName ?? "",
+                LocationCity = job.LocationCity,
+                JobType = job.JobType,
+                ExperienceLevel = job.ExperienceLevel,
+                JobStatus = job.JobStatus,
+                PostedAt = job.PostedAt,
+                SalaryMin = job.SalaryMin,
+                SalaryMax = job.SalaryMax,
+                IsRemote = job.IsRemote
+            }).ToList();
+        }
+
 
 
     }
