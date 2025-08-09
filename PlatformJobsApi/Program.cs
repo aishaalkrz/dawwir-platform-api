@@ -39,6 +39,8 @@ builder.Services.AddScoped<ICompanyUserRepository, CompanyUserRepository>();
 builder.Services.AddScoped<ICompanyRepository, CompanyRepository>();
 builder.Services.AddScoped<IJobRepository, JobRepository>();
 builder.Services.AddScoped<IOrderRepository, OrderRepository>();
+builder.Services.AddScoped<IUserProfileRepository, UserProfileRepository>();
+
 
 
 
