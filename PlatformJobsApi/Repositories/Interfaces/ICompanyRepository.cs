@@ -4,23 +4,23 @@ namespace PlatformJobsApi.Repositories.Interfaces
 {
     public interface ICompanyRepository
     {
-        // (تُستخدم في Auth)
+        // --- Checks (للاستخدام وقت الإنشاء) ---
         Task<bool> CompanyNameExistsAsync(string name);
         Task<bool> EmailExistsAsync(string email);
+
+        // --- CRUD ---
         Task<Company> AddCompanyAsync(Company company);
+        Task<Company?> GetCompanyByIdAsync(int companyId);
+        Task<Company?> GetCompanyByIdWithIncludesAsync(int companyId); // Jobs, CompanyUsers عند الحاجة
+        Task<Company> UpdateCompanyAsync(Company company);
+        Task<bool> DeleteCompanyAsync(int companyId); // اختياري حسب السياسة
 
-        // ✅ إضافات للـ Company Management:
-        Task<Company?> GetByIdAsync(int companyId);
-        Task<Company?> GetByIdWithIncludesAsync(int companyId);  // Jobs, CompanyUsers عند الحاجة
-        Task UpdateAsync(Company company);
+        // --- Lists / Summaries ---
+        Task<IEnumerable<Company>> GetAllCompaniesAsync();     // للقوائم العامة/الإدارة
+        Task<IEnumerable<Company>> GetCompanySummariesAsync(); // بيانات خفيفة للكروت/القوائم
+        Task<Company?> GetCompanyDetailAsync(int companyId);   // تفاصيل صفحة الشركة
 
-        Task<List<Company>> GetAllAsync(); // لقوائم/كروت الشركات
-
-        // إحصائيات خفيفة للـ CompanyDetailDto
+        // --- Stats (للعرض في التفاصيل) ---
         Task<(int JobsCount, int TeamCount, double? AvgRating)> GetCompanyStatsAsync(int companyId);
-
-        // (اختياري) نسخ آمنة مع استثناء شركة معيّنة عند التحديث
-        Task<bool> CompanyNameExistsAsync(string name, int excludeCompanyId);
-        Task<bool> EmailExistsAsync(string email, int excludeCompanyId);
     }
 }
