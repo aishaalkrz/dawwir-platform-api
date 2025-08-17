@@ -19,6 +19,9 @@ namespace PlatformJobsApi.Repositories
             return await _context.Roles.FirstOrDefaultAsync(r => r.RoleName == roleName);
         }
 
+        public async Task<Role?> GetRoleByIdAsync(int roleId)     // ⬅️ جديد
+      => await _context.Roles.FirstOrDefaultAsync(r => r.RoleId == roleId);
+
         public async Task AddUserRoleAsync(UserRole userRole)
         {
             _context.UserRoles.Add(userRole);

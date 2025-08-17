@@ -1,0 +1,17 @@
+﻿using PlatformJobsApi.DTOs.Companies;
+
+namespace PlatformJobsApi.Services.Interfaces
+{
+    public interface ICompanyService
+    {
+        Task<CompanyDetailDto?> GetCompanyByIdAsync(int companyId);
+        Task<IEnumerable<CompanySummaryDto>> GetCompaniesAsync();
+
+        Task<CompanyDetailDto> CreateCompanyAsync(CreateCompanyRequestDto dto, int ownerUserId);
+        Task<CompanyDetailDto?> UpdateCompanyAsync(int companyId, UpdateCompanyDto dto, int actorUserId);
+        Task<bool> DeleteCompanyAsync(int companyId, int actorUserId);
+
+        Task<bool> ChangeCompanyNameAsync(int companyId, ChangeCompanyNameDto dto, int actorUserId);
+        Task<bool> AddCompanyUserAsync(int companyId, AddCompanyUserDto dto, int actorUserId);
+    }
+}
