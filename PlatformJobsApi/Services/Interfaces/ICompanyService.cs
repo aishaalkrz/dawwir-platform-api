@@ -13,5 +13,9 @@ namespace PlatformJobsApi.Services.Interfaces
 
         Task<bool> ChangeCompanyNameAsync(int companyId, ChangeCompanyNameDto dto, int actorUserId);
         Task<bool> AddCompanyUserAsync(int companyId, AddCompanyUserDto dto, int actorUserId);
+        Task<IEnumerable<CompanyTeamMemberDto>?> GetCompanyTeamAsync(int companyId);
+        Task<bool> RemoveCompanyUserAsync(int companyId, int companyUserId, int actorUserId);
+
+
     }
 }
