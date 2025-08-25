@@ -112,6 +112,82 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
+        [HttpGet("{companyId:int}/team")]
+        [ProducesResponseType(typeof(ApiResponse<IEnumerable<CompanyTeamMemberDto>>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<IEnumerable<CompanyTeamMemberDto>>), StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<ApiResponse<IEnumerable<CompanyTeamMemberDto>>>> GetCompanyTeam([FromRoute] int companyId)
+        {
+            var team = await _companyService.GetCompanyTeamAsync(companyId);
+            if (team is null)
+                return NotFound(ApiResponse<IEnumerable<CompanyTeamMemberDto>>.Fail("Company not found"));
+
+            return Ok(ApiResponse<IEnumerable<CompanyTeamMemberDto>>.Ok(team));
+        }
+
+        // POST /api/companie/{companyId}/team — add member (Owner only)
+        [HttpPost("{companyId:int}/team")]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status204NoContent)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<ApiResponse<object>>> AddCompanyMember(
+            [FromRoute] int companyId, [FromBody] AddCompanyUserDto dto)
+        {
+            var userId = GetCurrentUserId();
+            if (userId is null)
+                return StatusCode(StatusCodes.Status401Unauthorized, ApiResponse<object>.Fail("Unauthorized"));
+
+            try
+            {
+                var ok = await _companyService.AddCompanyUserAsync(companyId, dto, userId.Value);
+                if (!ok)
+                    return NotFound(ApiResponse<object>.Fail("Company not found"));
+
+                // ملاحظة: 204 NoContent لا يحمل Body وفق المواصفة،
+                // نستخدمه هنا كما بالمخطط السابق للحفاظ على الحالة.
+                return StatusCode(StatusCodes.Status204NoContent, ApiResponse<object>.Ok(null!, "Member added"));
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ApiResponse<object>.Fail(ex.Message));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(ApiResponse<object>.Fail(ex.Message));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("Forbidden"));
+            }
+        }
+
+        // DELETE /api/companie/{companyId}/team/{companyUserId} — remove member (Owner only)
+        [HttpDelete("{companyId:int}/team/{companyUserId:int}")]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status204NoContent)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<ApiResponse<object>>> RemoveCompanyMember(
+            [FromRoute] int companyId, [FromRoute] int companyUserId)
+        {
+            var userId = GetCurrentUserId();
+            if (userId is null)
+                return StatusCode(StatusCodes.Status401Unauthorized, ApiResponse<object>.Fail("Unauthorized"));
+
+            try
+            {
+                var removed = await _companyService.RemoveCompanyUserAsync(companyId, companyUserId, userId.Value);
+                if (!removed)
+                    return NotFound(ApiResponse<object>.Fail("Team member not found"));
+
+                // 204 No Content بدون جسم وفق المواصفة
+                return NoContent();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("Forbidden"));
+            }
+        }
+
 
     }
 }
