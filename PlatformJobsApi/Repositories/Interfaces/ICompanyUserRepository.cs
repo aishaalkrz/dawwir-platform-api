@@ -9,5 +9,8 @@ namespace PlatformJobsApi.Repositories.Interfaces
 
         Task<List<RoleDto>> GetCompanyRolesForUserAsync(int userId);
 
+        // NEW: إزالة عضو من شركة محددة
+        Task<bool> RemoveUserFromCompanyAsync(int companyId, int companyUserId);
+
     }
 }
