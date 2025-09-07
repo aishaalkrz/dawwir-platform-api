@@ -1,25 +1,29 @@
-﻿using Microsoft.EntityFrameworkCore;
-using System.Security.Cryptography;
-using System.Text;
+﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
-using PlatformJobsApi.Repositories;
 using PlatformJobsApi.DTOs.Auth.Login;
 using PlatformJobsApi.DTOs.Auth.Register;
 using PlatformJobsApi.Services.Auth.Interfaces;
-using PlatformJobsApi.Services.Auth;
 
 public class AuthService : IAuthService
 {
-
     private readonly IUserRepository _userRepository;
     private readonly IUserRoleRepository _userRoleRepository;
     private readonly ICompanyRepository _companyRepository;
     private readonly ICompanyUserRepository _companyUserRepository;
     private readonly IJwtService _jwtService;
 
-    public AuthService(IUserRepository userRepository, IUserRoleRepository userRoleRepository , ICompanyRepository companyRepository, ICompanyUserRepository companyUserRepository, IJwtService jwtService)
+    // ✅ PasswordHasher آمن
+    private readonly PasswordHasher<User> _passwordHasher = new();
+
+    public AuthService(
+        IUserRepository userRepository,
+        IUserRoleRepository userRoleRepository,
+        ICompanyRepository companyRepository,
+        ICompanyUserRepository companyUserRepository,
+        IJwtService jwtService)
     {
         _userRepository = userRepository;
         _userRoleRepository = userRoleRepository;
@@ -30,7 +34,7 @@ public class AuthService : IAuthService
 
     public async Task<bool> RegisterUserAsync(RegisterUserRequest request)
     {
-        // ✅ التحقق من صيغة الإيميل
+        // ✅ تحقق من صحة الإيميل
         try
         {
             var addr = new System.Net.Mail.MailAddress(request.Email);
@@ -42,11 +46,10 @@ public class AuthService : IAuthService
             throw new Exception("Invalid email format.");
         }
 
-        // ✅ يجب أن يكون بريد Gmail
         if (!request.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase))
             throw new Exception("Email must be a Gmail address.");
 
-        // ✅ التحقق من قوة كلمة المرور
+        // ✅ تحقق من قوة الباسوورد
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8 ||
             !request.Password.Any(char.IsUpper) ||
             !request.Password.Any(char.IsLower) ||
@@ -56,7 +59,7 @@ public class AuthService : IAuthService
             throw new Exception("Password must be at least 8 characters and contain uppercase, lowercase, number, and special character.");
         }
 
-        // ✅ التحقق من الرقم الوطني: أرقام فقط
+        // ✅ تحقق من الرقم الوطني
         if (!request.NationalNumber.All(char.IsDigit))
             throw new Exception("National number must contain digits only.");
 
@@ -66,26 +69,23 @@ public class AuthService : IAuthService
         if (await _userRepository.NationalNumberExistsAsync(request.NationalNumber))
             throw new Exception("National number already exists.");
 
-
-        // ✅ تشفير كلمة المرور
-        var passwordHash = HashPassword(request.Password);
-
         var user = new User
         {
             FullName = request.FullName,
             Email = request.Email,
             NationalNumber = request.NationalNumber,
-            PasswordHash = HashPassword(request.Password),
             CreatedAt = DateTime.UtcNow,
             IsActive = true
         };
 
+        // ✅ توليد Hash آمن
+        user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
+
         await _userRepository.AddAsync(user);
 
-        // ✅ تعيين الدور "User"
+        // ✅ إضافة الدور الافتراضي
         var role = await _userRoleRepository.GetRoleByNameAsync("User");
-        if (role == null)
-            throw new Exception("User role not found.");
+        if (role == null) throw new Exception("User role not found.");
 
         var userRole = new UserRole
         {
@@ -93,20 +93,9 @@ public class AuthService : IAuthService
             RoleId = role.RoleId,
             AssignedAt = DateTime.UtcNow
         };
-
         await _userRoleRepository.AddUserRoleAsync(userRole);
-      
 
         return true;
-    }
-
-
-    private string HashPassword(string password)
-    {
-        using var sha256 = SHA256.Create();
-        var bytes = Encoding.UTF8.GetBytes(password);
-        var hash = sha256.ComputeHash(bytes);
-        return Convert.ToBase64String(hash);
     }
 
     public async Task<bool> RegisterCompanyWithOwnerAsync(RegisterCompanyRequest request)
@@ -130,14 +119,12 @@ public class AuthService : IAuthService
         if (!request.NationalNumber.All(char.IsDigit))
             throw new Exception("National number must contain digits only.");
 
-        // ✅ تحقق من وجود المستخدم
         if (await _userRepository.EmailExistsAsync(request.Email))
             throw new Exception("Email already registered.");
 
         if (await _userRepository.NationalNumberExistsAsync(request.NationalNumber))
             throw new Exception("National number already registered.");
 
-        // ✅ تحقق من اسم الشركة والإيميل
         if (await _companyRepository.CompanyNameExistsAsync(request.CompanyName))
             throw new Exception("Company name already exists.");
 
@@ -150,10 +137,11 @@ public class AuthService : IAuthService
             FullName = request.FullName,
             Email = request.Email,
             NationalNumber = request.NationalNumber,
-            PasswordHash = HashPassword(request.Password),
             CreatedAt = DateTime.UtcNow,
             IsActive = true
         };
+
+        user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
         await _userRepository.AddAsync(user);
 
         // ✅ تعيين الدور "User"
@@ -170,7 +158,6 @@ public class AuthService : IAuthService
         if (!allowedSizes.Contains(request.SizeRange))
             throw new Exception("Invalid size range. Allowed values: " + string.Join(", ", allowedSizes));
 
-
         // ✅ إنشاء الشركة
         var company = new Company
         {
@@ -182,15 +169,12 @@ public class AuthService : IAuthService
             Website = request.Website,
             Email = request.Email,
             SizeRange = request.SizeRange
-
         };
 
-        // ✅ بعد الحفظ نحصل على CompanyId
         company = await _companyRepository.AddCompanyAsync(company);
 
         // ✅ ربط المستخدم كـ "Owner" للشركة
         var ownerRole = await _userRoleRepository.GetRoleByNameAsync("Owner");
-
 
         var companyUser = new CompanyUser
         {
@@ -206,12 +190,15 @@ public class AuthService : IAuthService
 
     public async Task<LoginResponseDto> LoginAsync(LoginRequestDto request)
     {
-
         var user = await _userRepository.GetByEmailAsync(request.Email);
 
-        if (user == null || !VerifyPassword(request.Password, user.PasswordHash) || !user.IsActive)
+        if (user == null || !user.IsActive)
             throw new UnauthorizedAccessException("Invalid email or password.");
 
+        // ✅ التحقق بكلمة المرور باستخدام PasswordHasher
+        var result = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
+        if (result == PasswordVerificationResult.Failed)
+            throw new UnauthorizedAccessException("Invalid email or password.");
 
         var response = new LoginResponseDto
         {
@@ -222,7 +209,6 @@ public class AuthService : IAuthService
 
         // الأدوار النظامية
         var systemRoles = await _userRoleRepository.GetSystemRolesForUserAsync(user.UserId);
-
         foreach (var role in systemRoles)
         {
             response.Roles.Add(new RoleDto
@@ -242,17 +228,4 @@ public class AuthService : IAuthService
 
         return response;
     }
-
-
-
-    private bool VerifyPassword(string plainPassword, string hashedPassword)
-    {
-        using var sha = SHA256.Create();
-        var hashBytes = sha.ComputeHash(Encoding.UTF8.GetBytes(plainPassword));
-        var hashString = Convert.ToBase64String(hashBytes);
-
-        return hashString == hashedPassword;
-    }
-
-
 }

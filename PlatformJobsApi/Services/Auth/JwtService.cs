@@ -21,10 +21,12 @@ namespace PlatformJobsApi.Services.Auth
             var claims = new List<Claim>
             {
                 new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
-                new Claim(JwtRegisteredClaimNames.Email, email)
+                new Claim(JwtRegisteredClaimNames.Email, email),
+                // ✅ يضيف ID فريد لكل توكن لمنع Replay Attacks
+                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
             };
 
-            // إضافة الأدوار كـ claims
+            // ✅ إضافة الأدوار كـ Claims
             foreach (var role in roles)
             {
                 if (role.RoleScope == "System")
@@ -37,14 +39,22 @@ namespace PlatformJobsApi.Services.Auth
                 }
             }
 
-            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]!));
+            // ✅ الحصول على الإعدادات
+            var key = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]
+                                       ?? throw new InvalidOperationException("JWT Key is missing in configuration.")));
+
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+
+            var expiresInMinutes = int.TryParse(_configuration["Jwt:ExpiresInMinutes"], out var minutes)
+                ? minutes
+                : 60; // القيمة الافتراضية 60 دقيقة
 
             var token = new JwtSecurityToken(
                 issuer: _configuration["Jwt:Issuer"],
                 audience: _configuration["Jwt:Audience"],
                 claims: claims,
-                expires: DateTime.UtcNow.AddMinutes(int.Parse(_configuration["Jwt:ExpiresInMinutes"]!)),
+                expires: DateTime.UtcNow.AddMinutes(expiresInMinutes),
                 signingCredentials: creds
             );
 
