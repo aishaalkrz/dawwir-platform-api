@@ -6,7 +6,7 @@ namespace PlatformJobsApi.Repositories.Interfaces
     {
         Task AddUserRoleAsync(UserRole userRole);
         Task<Role?> GetRoleByNameAsync(string roleName);
-
+        Task<Role?> GetRoleByIdAsync(int roleId);
         Task<List<Role>> GetSystemRolesForUserAsync(int userId);
     }
 }

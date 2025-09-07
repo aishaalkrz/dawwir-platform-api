@@ -5,7 +5,7 @@ using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Services.Auth.Interfaces;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/auth")]
 public class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
