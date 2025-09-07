@@ -32,6 +32,17 @@ namespace PlatformJobsApi.Repositories
                 })
                 .ToListAsync();
         }
+        public async Task<bool> RemoveUserFromCompanyAsync(int companyId, int companyUserId)
+        {
+            var entity = await _context.CompanyUsers
+                .FirstOrDefaultAsync(cu => cu.CompanyUserId == companyUserId && cu.CompanyId == companyId);
+
+            if (entity == null) return false;
+
+            _context.CompanyUsers.Remove(entity);
+            await _context.SaveChangesAsync();
+            return true;
+        }
 
     }
 

@@ -202,11 +202,16 @@ namespace PlatformJobsApi.Services
 
         public async Task<bool> AddCompanyUserAsync(int companyId, AddCompanyUserDto dto, int actorUserId)
         {
-            var canManageTeam = await HasCompanyRoleAsync(actorUserId, companyId, "Owner", "HR");
-            if (!canManageTeam)
-                throw new UnauthorizedAccessException("You do not have permission to manage company team.");
+           //  Owner فقط
+            var isOwner = await HasCompanyRoleAsync(actorUserId, companyId, "Owner");
+            if (!isOwner)
+                throw new UnauthorizedAccessException("Only the owner can add team members.");
 
-            // جلب الدور بالـ Id والتحقق من نطاقه
+            //  تأكد أن الشركة موجودة → 404 لاحقًا في الكنترولر
+            var company = await _companyRepository.GetCompanyByIdAsync(companyId);
+            if (company == null) return false;
+
+            //  جلب الدور والتحقق من نطاقه (Company)
             var role = await _userRoleRepository.GetRoleByIdAsync(dto.RoleId);
             if (role == null)
                 throw new InvalidOperationException("Role not found.");
@@ -214,6 +219,7 @@ namespace PlatformJobsApi.Services
             if (!string.Equals(role.RoleScope, "Company", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Role must be a Company-scoped role (e.g., HR or Recruiter).");
 
+            // (اختياري) يمكنك منع التكرار إن أردت بفحص مسبق في Repository
             await _companyUserRepository.AddUserToCompanyAsync(new CompanyUser
             {
                 CompanyId = companyId,
@@ -224,6 +230,42 @@ namespace PlatformJobsApi.Services
 
             return true;
         }
+
+        public async Task<IEnumerable<CompanyTeamMemberDto>?> GetCompanyTeamAsync(int companyId)
+        {
+            var company = await _companyRepository.GetCompanyByIdWithIncludesAsync(companyId);
+            if (company == null) return null;
+
+            return company.CompanyUsers.Select(cu => new CompanyTeamMemberDto
+            {
+                CompanyUserId = cu.CompanyUserId,
+                UserId = cu.UserId,
+                FullName = cu.User?.FullName ?? string.Empty,
+                Email = cu.User?.Email ?? string.Empty,
+                RoleId = cu.RoleId,
+                RoleName = cu.Role?.RoleName ?? string.Empty,
+                JoinedAt = cu.CreatedAt
+            });
+        }
+        public async Task<bool> RemoveCompanyUserAsync(int companyId, int companyUserId, int actorUserId)
+        {
+            // Owner فقط
+            var isOwner = await HasCompanyRoleAsync(actorUserId, companyId, "Owner");
+            if (!isOwner)
+                throw new UnauthorizedAccessException("Only the owner can remove team members.");
+
+            // تأكد الشركة موجودة (اختياري لو أردت 404 للشركة نفسها)
+            var company = await _companyRepository.GetCompanyByIdAsync(companyId);
+            if (company == null) return false; // سيترجم لاحقًا إلى 404 في الكنترولر
+
+            // (اختياري) منع حذف المالك الوحيد للشركة
+            // ممكن تجيب CompanyUsers وتتحقق إذا كان الهدف Owner الوحيد
+
+            return await _companyUserRepository.RemoveUserFromCompanyAsync(companyId, companyUserId);
+        }
+
+
+
 
     }
 }

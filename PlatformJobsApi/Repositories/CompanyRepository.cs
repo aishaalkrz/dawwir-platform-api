@@ -44,7 +44,12 @@ namespace PlatformJobsApi.Repositories
             return await _context.Companies
                 .Include(c => c.Jobs)
                 .Include(c => c.CompanyUsers)
+                    .ThenInclude(cu => cu.User)
+                .Include(c => c.CompanyUsers)
+                    .ThenInclude(cu => cu.Role)
                 .FirstOrDefaultAsync(c => c.CompanyId == companyId);
+            
+    
         }
 
         public async Task<Company> UpdateCompanyAsync(Company company)
