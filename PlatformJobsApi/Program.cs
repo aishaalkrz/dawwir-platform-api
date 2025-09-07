@@ -3,7 +3,6 @@ using PlatformJobsApi.Data;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Repositories;
-using System;
 using PlatformJobsApi.Services.Auth.Interfaces;
 using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Middlewares;
@@ -25,6 +24,10 @@ builder.Services.AddCors(options =>
             .AllowAnyMethod()
             .AllowCredentials());
 });
+
+// ✅ إضافة Swagger
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
 
 // باقي الخدمات
 builder.Services.AddScoped<IAuthService, AuthService>();
@@ -51,7 +54,11 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "PlatformJobs API V1");
+        c.RoutePrefix = "swagger"; // تجعل Swagger UI متاحًا على الجذر
+    });
 }
 
 app.UseGlobalExceptionHandler();
