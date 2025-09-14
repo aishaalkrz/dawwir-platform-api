@@ -1,13 +1,14 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
-using PlatformJobsApi.Models;
-using PlatformJobsApi.Repositories.Interfaces;
-using PlatformJobsApi.Repositories;
-using PlatformJobsApi.Services.Auth.Interfaces;
-using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Middlewares;
-using PlatformJobsApi.Services.Interfaces;
+using PlatformJobsApi.Models;
+using PlatformJobsApi.Options;
+using PlatformJobsApi.Repositories;
+using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services;
+using PlatformJobsApi.Services.Auth;
+using PlatformJobsApi.Services.Auth.Interfaces;
+using PlatformJobsApi.Services.Interfaces;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -35,6 +36,7 @@ builder.Services.AddScoped<IJwtService, JwtService>();
 builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IUserProfileService, UserProfileService>();
+builder.Services.AddScoped<IEmailService, EmailService>();
 
 builder.Services.AddDbContext<PlatformJobsContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
@@ -47,6 +49,12 @@ builder.Services.AddScoped<ICompanyRepository, CompanyRepository>();
 builder.Services.AddScoped<IJobRepository, JobRepository>();
 builder.Services.AddScoped<IOrderRepository, OrderRepository>();
 builder.Services.AddScoped<IUserProfileRepository, UserProfileRepository>();
+builder.Services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
+
+
+
+builder.Services.Configure<PasswordResetOptions>(
+    builder.Configuration.GetSection("PasswordReset"));
 
 var app = builder.Build();
 
