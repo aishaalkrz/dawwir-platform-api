@@ -1,5 +1,7 @@
-﻿using PlatformJobsApi.DTOs.Auth.Login;
+﻿using PlatformJobsApi.DTOs.Auth.Forget_Password;
+using PlatformJobsApi.DTOs.Auth.Login;
 using PlatformJobsApi.DTOs.Auth.Register;
+using PlatformJobsApi.DTOs.Auth.Reset_Password;
 
 namespace PlatformJobsApi.Services.Auth.Interfaces
 {
@@ -10,6 +12,11 @@ namespace PlatformJobsApi.Services.Auth.Interfaces
         Task<bool> RegisterCompanyWithOwnerAsync(RegisterCompanyRequest request);
 
         Task<bool> RegisterUserAsync(RegisterUserRequest request);
+
+        Task<bool> ForgotPasswordAsync(ForgotPasswordRequest request);
+
+        
+        Task<bool> ResetPasswordAsync(ResetPasswordRequest request);
 
     }
 }

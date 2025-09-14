@@ -1,11 +1,27 @@
-﻿using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using PlatformJobsApi.Data;
-using PlatformJobsApi.Models;
-using PlatformJobsApi.Repositories.Interfaces;
+﻿using System.Net.Mail;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
+
 using PlatformJobsApi.DTOs.Auth.Login;
 using PlatformJobsApi.DTOs.Auth.Register;
+using PlatformJobsApi.DTOs.Auth.Forget_Password;
+using PlatformJobsApi.DTOs.Auth.Reset_Password;
+using PlatformJobsApi.Models;
+using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services.Auth.Interfaces;
+
+// خيارات صلاحية التوكن
+namespace PlatformJobsApi.Options
+{
+    public class PasswordResetOptions
+    {
+        public int TokenTTLMinutes { get; set; } = 15; // مدة صلاحية التوكن بالدقائق
+        public string FrontendBaseUrl { get; set; } = "http://localhost:4200";
+    }
+}
 
 public class AuthService : IAuthService
 {
@@ -14,58 +30,52 @@ public class AuthService : IAuthService
     private readonly ICompanyRepository _companyRepository;
     private readonly ICompanyUserRepository _companyUserRepository;
     private readonly IJwtService _jwtService;
-
-    // ✅ PasswordHasher آمن
+    private readonly IEmailService _emailService;
+    private readonly IPasswordResetTokenRepository _passwordResetTokenRepository;
     private readonly PasswordHasher<User> _passwordHasher = new();
+    private readonly PlatformJobsApi.Options.PasswordResetOptions _prOptions;
 
     public AuthService(
         IUserRepository userRepository,
         IUserRoleRepository userRoleRepository,
         ICompanyRepository companyRepository,
         ICompanyUserRepository companyUserRepository,
-        IJwtService jwtService)
+        IJwtService jwtService,
+        IPasswordResetTokenRepository passwordResetTokenRepository,
+        IEmailService emailService,
+        IOptions<PlatformJobsApi.Options.PasswordResetOptions> prOptions)
     {
         _userRepository = userRepository;
         _userRoleRepository = userRoleRepository;
         _companyRepository = companyRepository;
         _companyUserRepository = companyUserRepository;
         _jwtService = jwtService;
+        _passwordResetTokenRepository = passwordResetTokenRepository;
+        _emailService = emailService;
+        _prOptions = prOptions.Value;
     }
 
+    // ------------------- Register User -------------------
     public async Task<bool> RegisterUserAsync(RegisterUserRequest request)
     {
-        // ✅ تحقق من صحة الإيميل
         try
         {
-            var addr = new System.Net.Mail.MailAddress(request.Email);
-            if (addr.Address != request.Email)
-                throw new Exception("Invalid email format.");
+            var addr = new MailAddress(request.Email);
+            if (addr.Address != request.Email) throw new Exception("Invalid email format.");
         }
-        catch
-        {
-            throw new Exception("Invalid email format.");
-        }
+        catch { throw new Exception("Invalid email format."); }
 
         if (!request.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase))
             throw new Exception("Email must be a Gmail address.");
 
-        // ✅ تحقق من قوة الباسوورد
-        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8 ||
-            !request.Password.Any(char.IsUpper) ||
-            !request.Password.Any(char.IsLower) ||
-            !request.Password.Any(char.IsDigit) ||
-            !request.Password.Any(ch => "!@#$%^&*()_+-=[]{}|;:',.<>/?".Contains(ch)))
-        {
-            throw new Exception("Password must be at least 8 characters and contain uppercase, lowercase, number, and special character.");
-        }
+        if (!IsValidPassword(request.Password))
+            throw new Exception("Password must be strong (uppercase, lowercase, number, special character).");
 
-        // ✅ تحقق من الرقم الوطني
         if (!request.NationalNumber.All(char.IsDigit))
             throw new Exception("National number must contain digits only.");
 
         if (await _userRepository.EmailExistsAsync(request.Email))
             throw new Exception("Email already registered.");
-
         if (await _userRepository.NationalNumberExistsAsync(request.NationalNumber))
             throw new Exception("National number already exists.");
 
@@ -75,90 +85,74 @@ public class AuthService : IAuthService
             Email = request.Email,
             NationalNumber = request.NationalNumber,
             CreatedAt = DateTime.UtcNow,
-            IsActive = true
+            IsActive = true,
+            PasswordHash = _passwordHasher.HashPassword(null, request.Password)
         };
-
-        // ✅ توليد Hash آمن
-        user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
 
         await _userRepository.AddAsync(user);
 
-        // ✅ إضافة الدور الافتراضي
         var role = await _userRoleRepository.GetRoleByNameAsync("User");
         if (role == null) throw new Exception("User role not found.");
 
-        var userRole = new UserRole
+        await _userRoleRepository.AddUserRoleAsync(new UserRole
         {
             UserId = user.UserId,
             RoleId = role.RoleId,
             AssignedAt = DateTime.UtcNow
-        };
-        await _userRoleRepository.AddUserRoleAsync(userRole);
+        });
 
         return true;
     }
 
+    // ------------------- Register Company -------------------
     public async Task<bool> RegisterCompanyWithOwnerAsync(RegisterCompanyRequest request)
     {
-        // ✅ تحقق من الإيميل
-        var addr = new System.Net.Mail.MailAddress(request.Email);
-        if (addr.Address != request.Email || !request.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase))
-            throw new Exception("Email must be a valid Gmail address.");
-
-        // ✅ تحقق من كلمة المرور
-        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8 ||
-            !request.Password.Any(char.IsUpper) ||
-            !request.Password.Any(char.IsLower) ||
-            !request.Password.Any(char.IsDigit) ||
-            !request.Password.Any(ch => "!@#$%^&*()_+-=[]{}|;:',.<>/?".Contains(ch)))
+        try
         {
-            throw new Exception("Password must contain uppercase, lowercase, number, and special character.");
+            var addr = new MailAddress(request.Email);
+            if (addr.Address != request.Email) throw new Exception("Invalid email format.");
         }
+        catch { throw new Exception("Invalid email format."); }
 
-        // ✅ تحقق من الرقم الوطني
+        if (!IsValidPassword(request.Password))
+            throw new Exception("Password must be strong (uppercase, lowercase, number, special character).");
+
         if (!request.NationalNumber.All(char.IsDigit))
             throw new Exception("National number must contain digits only.");
 
         if (await _userRepository.EmailExistsAsync(request.Email))
             throw new Exception("Email already registered.");
-
         if (await _userRepository.NationalNumberExistsAsync(request.NationalNumber))
             throw new Exception("National number already registered.");
-
         if (await _companyRepository.CompanyNameExistsAsync(request.CompanyName))
             throw new Exception("Company name already exists.");
-
         if (await _companyRepository.EmailExistsAsync(request.Email))
             throw new Exception("Company email already exists.");
 
-        // ✅ إنشاء المستخدم
         var user = new User
         {
             FullName = request.FullName,
             Email = request.Email,
             NationalNumber = request.NationalNumber,
             CreatedAt = DateTime.UtcNow,
-            IsActive = true
+            IsActive = true,
+            PasswordHash = _passwordHasher.HashPassword(null, request.Password)
         };
-
-        user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
         await _userRepository.AddAsync(user);
 
-        // ✅ تعيين الدور "User"
-        var userRole = new UserRole
+        var userRole = await _userRoleRepository.GetRoleByNameAsync("User");
+        if (userRole == null) throw new Exception("User role not found.");
+        await _userRoleRepository.AddUserRoleAsync(new UserRole
         {
             UserId = user.UserId,
-            RoleId = (await _userRoleRepository.GetRoleByNameAsync("User")).RoleId,
+            RoleId = userRole.RoleId,
             AssignedAt = DateTime.UtcNow
-        };
-        await _userRoleRepository.AddUserRoleAsync(userRole);
+        });
 
-        // ✅ تحقق من قيمة SizeRange
         var allowedSizes = new[] { "1-10", "11-50", "51-200", "201-500", "501-1000", "1000+", "10000+" };
         if (!allowedSizes.Contains(request.SizeRange))
-            throw new Exception("Invalid size range. Allowed values: " + string.Join(", ", allowedSizes));
+            throw new Exception("Invalid size range.");
 
-        // ✅ إنشاء الشركة
         var company = new Company
         {
             CompanyName = request.CompanyName,
@@ -170,32 +164,28 @@ public class AuthService : IAuthService
             Email = request.Email,
             SizeRange = request.SizeRange
         };
-
         company = await _companyRepository.AddCompanyAsync(company);
 
-        // ✅ ربط المستخدم كـ "Owner" للشركة
         var ownerRole = await _userRoleRepository.GetRoleByNameAsync("Owner");
-
-        var companyUser = new CompanyUser
+        if (ownerRole == null) throw new Exception("Owner role not found.");
+        await _companyUserRepository.AddUserToCompanyAsync(new CompanyUser
         {
             UserId = user.UserId,
             CompanyId = company.CompanyId,
             RoleId = ownerRole.RoleId,
             CreatedAt = DateTime.UtcNow
-        };
-        await _companyUserRepository.AddUserToCompanyAsync(companyUser);
+        });
 
         return true;
     }
 
+    // ------------------- Login -------------------
     public async Task<LoginResponseDto> LoginAsync(LoginRequestDto request)
     {
         var user = await _userRepository.GetByEmailAsync(request.Email);
-
         if (user == null || !user.IsActive)
             throw new UnauthorizedAccessException("Invalid email or password.");
 
-        // ✅ التحقق بكلمة المرور باستخدام PasswordHasher
         var result = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
         if (result == PasswordVerificationResult.Failed)
             throw new UnauthorizedAccessException("Invalid email or password.");
@@ -207,7 +197,6 @@ public class AuthService : IAuthService
             Email = user.Email
         };
 
-        // الأدوار النظامية
         var systemRoles = await _userRoleRepository.GetSystemRolesForUserAsync(user.UserId);
         foreach (var role in systemRoles)
         {
@@ -219,13 +208,110 @@ public class AuthService : IAuthService
             });
         }
 
-        // أدوار الشركات
         var companyRoles = await _companyUserRepository.GetCompanyRolesForUserAsync(user.UserId);
         response.Roles.AddRange(companyRoles);
 
-        // ✅ توليد التوكن
         response.Token = _jwtService.GenerateToken(user.UserId, user.Email, response.Roles);
 
         return response;
+    }
+
+    // ------------------- Forgot Password (TokenHash + TTL) -------------------
+    public async Task<bool> ForgotPasswordAsync(ForgotPasswordRequest request)
+    {
+        var email = (request.Email ?? string.Empty).Trim();
+
+        // تحقق صيغة الإيميل
+        try
+        {
+            var addr = new MailAddress(email);
+            if (!string.Equals(addr.Address, email, StringComparison.Ordinal))
+                throw new Exception("Invalid email format.");
+        }
+        catch
+        {
+            throw new Exception("Invalid email format.");
+        }
+
+        var user = await _userRepository.GetByEmailAsync(email);
+        if (user == null) throw new Exception("Email not found.");
+        if (!user.IsActive) throw new Exception("User is inactive.");
+
+        // إبطال أي توكنات فعّالة سابقة لهذا المستخدم (مستحسن)
+        await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(user.UserId);
+
+        // 1) أنشئ توكن URL-safe
+        byte[] tokenBytes = RandomNumberGenerator.GetBytes(32); // 256-bit
+        string token = WebEncoders.Base64UrlEncode(tokenBytes);
+
+        // 2) خزّن SHA-256 HEX في العمود Token (بدلاً من التوكن الخام)
+        string tokenHash = ComputeSha256Hex(token);
+
+        var resetToken = new PasswordResetToken
+        {
+            UserId = user.UserId,
+            Token = tokenHash, // نخزّن الهاش
+            ExpiresAt = DateTime.UtcNow.AddMinutes(_prOptions.TokenTTLMinutes),
+            IsUsed = false
+        };
+        await _passwordResetTokenRepository.AddAsync(resetToken);
+
+        var resetLink = $"{_prOptions.FrontendBaseUrl}/reset-password?token={token}";
+        var subject = "إعادة تعيين كلمة المرور";
+        var body = $@"مرحباً {user.FullName},
+لقد طلبت إعادة تعيين كلمة المرور لحسابك على منصة دوّر.
+هذا الرابط صالح لمدة {_prOptions.TokenTTLMinutes} دقيقة:
+{resetLink}
+
+إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.";
+
+        await _emailService.SendEmailAsync(user.Email, subject, body);
+
+        return true;
+    }
+
+    // ------------------- Reset Password (TokenHash + TTL) -------------------
+    public async Task<bool> ResetPasswordAsync(ResetPasswordRequest request)
+    {
+        if (!IsValidPassword(request.NewPassword))
+            throw new Exception("Password must be strong (uppercase, lowercase, number, special character).");
+
+        // حوّل التوكن إلى SHA256 HEX
+        string tokenHash = ComputeSha256Hex(request.Token);
+
+        // اجلب السجل بهاش التوكن (العمود Token يحتوي الهاش)
+        var resetToken = await _passwordResetTokenRepository.GetByTokenAsync(tokenHash);
+        if (resetToken == null) throw new Exception("Token invalid or expired.");
+        if (resetToken.IsUsed || resetToken.ExpiresAt <= DateTime.UtcNow)
+            throw new Exception("Token invalid or expired.");
+
+        var user = resetToken.User;
+        if (user == null) throw new Exception("User not found.");
+
+        user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword);
+        resetToken.IsUsed = true;
+
+        await _userRepository.UpdateAsync(user);
+        await _passwordResetTokenRepository.UpdateAsync(resetToken);
+
+        return true;
+    }
+
+    // ------------------- Helpers -------------------
+    private bool IsValidPassword(string password)
+    {
+        return !string.IsNullOrWhiteSpace(password) &&
+               password.Length >= 8 &&
+               password.Any(char.IsUpper) &&
+               password.Any(char.IsLower) &&
+               password.Any(char.IsDigit) &&
+               password.Any(ch => "!@#$%^&*()_+-=[]{}|;:',.<>/?".Contains(ch));
+    }
+
+    private static string ComputeSha256Hex(string input)
+    {
+        using var sha = SHA256.Create();
+        var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(input));
+        return Convert.ToHexString(bytes); // 64 chars, A-F
     }
 }

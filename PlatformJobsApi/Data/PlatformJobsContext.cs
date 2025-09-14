@@ -16,6 +16,8 @@ public partial class PlatformJobsContext : DbContext
     {
     }
 
+    public DbSet<PasswordResetToken> PasswordResetTokens { get; set; } = null!;
+
     public virtual DbSet<Company> Companies { get; set; }
 
     public virtual DbSet<CompanyReview> CompanyReviews { get; set; }
