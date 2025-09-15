@@ -30,8 +30,9 @@ namespace PlatformJobsApi.Middlewares
             context.Response.ContentType = "application/json";
             context.Response.StatusCode = ex switch
             {
-                UnauthorizedAccessException => (int)HttpStatusCode.Unauthorized,
+                UnauthorizedAccessException => (int)HttpStatusCode.Forbidden,    // 403 ← هذا التعديل الوحيد
                 ArgumentException => (int)HttpStatusCode.BadRequest,
+                InvalidOperationException => (int)HttpStatusCode.Conflict,       // (اختياري مفيد)
                 _ => (int)HttpStatusCode.InternalServerError
             };
 
