@@ -5,6 +5,8 @@ using PlatformJobsApi.DTOs.Auth.Register;
 using PlatformJobsApi.DTOs.Auth.Reset_Password;
 using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Services.Auth.Interfaces;
+using Microsoft.AspNetCore.Authorization;
+
 
 [ApiController]
 [Route("api/auth")]
@@ -17,6 +19,7 @@ public class AuthController : ControllerBase
         _authService = authService;
     }
 
+    [AllowAnonymous]
     [HttpPost("register-user")]
     public async Task<IActionResult> RegisterUser([FromBody] RegisterUserRequest request)
     {
@@ -31,6 +34,7 @@ public class AuthController : ControllerBase
         }
     }
 
+    [AllowAnonymous]
     [HttpPost("register-company")]
     public async Task<IActionResult> RegisterCompany([FromBody] RegisterCompanyRequest request)
     {
@@ -45,6 +49,7 @@ public class AuthController : ControllerBase
         }
     }
 
+    [AllowAnonymous]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequestDto request)
     {
@@ -63,6 +68,7 @@ public class AuthController : ControllerBase
         }
     }
 
+    [AllowAnonymous]
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
     {
@@ -91,6 +97,7 @@ public class AuthController : ControllerBase
         }
     }
 
+    [AllowAnonymous]
     [HttpPost("reset-password")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
