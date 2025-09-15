@@ -9,7 +9,11 @@ using PlatformJobsApi.Services;
 using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Services.Auth.Interfaces;
 using PlatformJobsApi.Services.Interfaces;
-
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
+using System.Text;
+using PlatformJobsApi.Middlewares.Authorization; // CompanyRoleRequirement/CompanyRoleHandler
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -56,6 +60,36 @@ builder.Services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepo
 builder.Services.Configure<PasswordResetOptions>(
     builder.Configuration.GetSection("PasswordReset"));
 
+
+// ✅ JWT Authentication
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(opts =>
+    {
+        opts.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = builder.Configuration["Jwt:Issuer"],
+            ValidAudience = builder.Configuration["Jwt:Audience"],
+            IssuerSigningKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!)),
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateIssuerSigningKey = true,
+            ValidateLifetime = true
+        };
+    });
+
+// ✅ Company-scoped Authorization Policies
+builder.Services.AddSingleton<IAuthorizationHandler, CompanyRoleHandler>();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("CompanyOwner",
+        p => p.Requirements.Add(new CompanyRoleRequirement("Owner")));
+
+    options.AddPolicy("CompanyHRorOwner",
+        p => p.Requirements.Add(new CompanyRoleRequirement("Owner", "HR")));
+});
+
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -76,6 +110,7 @@ app.UseHttpsRedirection();
 // ✅ استخدم CORS قبل Authorization
 app.UseCors("AllowFrontend");
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
