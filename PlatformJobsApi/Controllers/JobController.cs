@@ -1,12 +1,15 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.DTOs.Jobs;
 using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Services.Interfaces;
+using System.Security.Claims;
 
 namespace PlatformJobsApi.Controllers
 {
     [ApiController]
     [Route("api/jobs")]
+    [Authorize] // افتراضيًا كل الأكشنات تتطلب توكن، ونستثني ما نريده بـ [AllowAnonymous]
     public class JobController : ControllerBase
     {
         private readonly IJobService _jobService;
@@ -16,13 +19,21 @@ namespace PlatformJobsApi.Controllers
             _jobService = jobService;
         }
 
+        // إنشاء وظيفة لشركة معيّنة
         [HttpPost("{companyId}")]
         public async Task<IActionResult> CreateJob(int companyId, [FromBody] CreateJobRequestDto dto)
         {
             try
             {
-                // ❗ مؤقتًا سنستخدم UserId ثابت (حتى يتم استخراج الـ UserId من JWT لاحقًا)
-                int userId = 1; // TODO: Extract from token (User.Identity)
+                if (!ModelState.IsValid)
+                    return BadRequest(ApiResponse<string>.Fail("Invalid payload."));
+
+                // استخراج الـ userId من الـ JWT
+                var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (string.IsNullOrWhiteSpace(userIdStr))
+                    return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
+
+                int userId = int.Parse(userIdStr);
 
                 var result = await _jobService.CreateJobAsync(userId, companyId, dto);
                 return Ok(ApiResponse<JobDetailDto>.Ok(result));
@@ -37,15 +48,18 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
+        // عرض وظائف شركة (نجعلها عامة)
         [HttpGet("~/api/companies/{companyId}/jobs")]
-
+        [AllowAnonymous]
         public async Task<IActionResult> GetCompanyJobs(int companyId)
         {
             var jobs = await _jobService.GetCompanyJobsAsync(companyId);
             return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
         }
 
+        // عرض وظيفة محددة (عام)
         [HttpGet("{jobId}")]
+        [AllowAnonymous]
         public async Task<IActionResult> GetJobById(int jobId)
         {
             var job = await _jobService.GetJobByIdAsync(jobId);
@@ -55,39 +69,66 @@ namespace PlatformJobsApi.Controllers
             return Ok(ApiResponse<JobDetailDto>.Ok(job));
         }
 
+        // تحديث وظيفة (مطلوب توكن)
         [HttpPut("{jobId}")]
         public async Task<IActionResult> UpdateJob(int jobId, [FromBody] UpdateJobRequestDto dto)
         {
-            // تأكيد تطابق الـ id في الرابط والجسم
+            if (!ModelState.IsValid)
+                return BadRequest(ApiResponse<string>.Fail("Invalid payload."));
+
             if (jobId != dto.JobId)
                 return BadRequest(ApiResponse<string>.Fail("Mismatched job ID."));
 
-            // استخراج userId من التوكن (لاحقًا يجب ربطه بـ JwtClaims)
-            int ownerUserId = 1; // مؤقتًا
+            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(userIdStr))
+                return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
+            int ownerUserId = int.Parse(userIdStr);
 
-            var result = await _jobService.UpdateJobAsync(jobId, ownerUserId, dto);
-            if (!result)
-                return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
+            try
+            {
+                var result = await _jobService.UpdateJobAsync(jobId, ownerUserId, dto);
+                if (!result)
+                    return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
 
-            return Ok(ApiResponse<string>.Ok("Job updated successfully."));
+                return Ok(ApiResponse<string>.Ok("Job updated successfully."));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(ApiResponse<string>.Fail(ex.Message));
+            }
         }
 
+        // حذف وظيفة (مطلوب توكن)
         [HttpDelete("{jobId}")]
         public async Task<IActionResult> DeleteJob(int jobId)
         {
-            int ownerUserId = 1; // ❗ مؤقتًا من التوكن لاحقًا
+            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(userIdStr))
+                return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
+            int ownerUserId = int.Parse(userIdStr);
 
-            var result = await _jobService.DeleteJobAsync(jobId, ownerUserId);
-            if (!result)
-                return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
+            try
+            {
+                var result = await _jobService.DeleteJobAsync(jobId, ownerUserId);
+                if (!result)
+                    return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
 
-            return Ok(ApiResponse<string>.Ok("Job deleted successfully."));
+                return Ok(ApiResponse<string>.Ok("Job deleted successfully."));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(ApiResponse<string>.Fail(ex.Message));
+            }
         }
 
+        // تغيير حالة وظيفة (مطلوب توكن)
         [HttpPatch("{jobId}/status")]
         public async Task<IActionResult> UpdateJobStatus(int jobId, [FromBody] UpdateJobStatusDto dto)
         {
-            int ownerUserId = 1; // ❗ لاحقًا استخرج من JWT
+            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(userIdStr))
+                return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
+            int ownerUserId = int.Parse(userIdStr);
 
             try
             {
@@ -102,15 +143,24 @@ namespace PlatformJobsApi.Controllers
                 return Unauthorized(ApiResponse<string>.Fail(ex.Message));
             }
         }
+
         [HttpGet("search")]
+        [AllowAnonymous]
         public async Task<IActionResult> SearchJobs([FromQuery] JobSearchDto filter)
         {
             var jobs = await _jobService.SearchJobsAsync(filter);
             return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
         }
 
-
-
+ 
+        [HttpGet("latest")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetLatestJobs([FromQuery] int count = 8)
+        {
+            if (count <= 0 || count > 100) count = 20; 
+            var jobs = await _jobService.GetLatestJobsAsync(count);
+            return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
+        }
 
     }
 }

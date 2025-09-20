@@ -14,10 +14,12 @@ public class UserRepository : IUserRepository
         _context = context;
     }
 
-    public async Task<User?> GetByEmailAsync(string email)
-    {
-        return await _context.Users.FirstOrDefaultAsync(u => u.Email == email);
-    }
+    public Task<User?> GetByIdAsync(int userId) =>
+           _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+
+    public Task<User?> GetByEmailAsync(string email) =>
+        _context.Users.FirstOrDefaultAsync(u => u.Email == email);
+    
 
     public async Task<bool> EmailExistsAsync(string email)
     {

@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Auth.Login;
+using PlatformJobsApi.DTOs.Companies;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 
@@ -43,6 +44,95 @@ namespace PlatformJobsApi.Repositories
             await _context.SaveChangesAsync();
             return true;
         }
+
+
+        public async Task<List<CompanyTeamMemberDto>> GetCompanyTeamAsync(
+               int companyId, int page, int pageSize, string? search, string? sort, bool desc)
+        {
+            if (page <= 0) page = 1;
+            if (pageSize <= 0) pageSize = 10;
+
+            var q = _context.CompanyUsers
+                .AsNoTracking()
+                .Include(cu => cu.User)
+                .Include(cu => cu.Role)
+                .Where(cu => cu.CompanyId == companyId);
+
+            // فلترة البحث على الاسم/الإيميل
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim();
+                q = q.Where(cu =>
+                    EF.Functions.Like(cu.User.FullName, $"%{term}%") ||
+                    EF.Functions.Like(cu.User.Email, $"%{term}%"));
+            }
+
+            // ترتيب آمن (whitelist)
+            var key = (sort ?? "FullName").ToLowerInvariant();
+            switch (key)
+            {
+                case "rolename":
+                    q = desc ? q.OrderByDescending(cu => cu.Role.RoleName)
+                             : q.OrderBy(cu => cu.Role.RoleName);
+                    break;
+                case "joinedat":
+                case "createdat": // احتياط لو سميتها كذلك في الـ Model
+                    q = desc ? q.OrderByDescending(cu => cu.CreatedAt)
+                             : q.OrderBy(cu => cu.CreatedAt);
+                    break;
+                default: // fullname
+                    q = desc ? q.OrderByDescending(cu => cu.User.FullName)
+                             : q.OrderBy(cu => cu.User.FullName);
+                    break;
+            }
+
+            var skip = (page - 1) * pageSize;
+
+            return await q
+                .Skip(skip).Take(pageSize)
+                .Select(cu => new CompanyTeamMemberDto
+                {
+                    CompanyUserId = cu.CompanyUserId,
+                    UserId = cu.UserId,
+                    FullName = cu.User.FullName,
+                    Email = cu.User.Email,
+                    RoleId = cu.RoleId,
+                    RoleName = cu.Role.RoleName,
+                    JoinedAt = cu.CreatedAt
+                })
+                .ToListAsync();
+        }
+
+        // ------------------- جديد: عدد الفريق فقط -------------------
+        public async Task<int> GetCompanyTeamCountAsync(int companyId, string? search)
+        {
+            var q = _context.CompanyUsers
+                .AsNoTracking()
+                .Include(cu => cu.User)
+                .Where(cu => cu.CompanyId == companyId);
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim();
+                q = q.Where(cu =>
+                    EF.Functions.Like(cu.User.FullName, $"%{term}%") ||
+                    EF.Functions.Like(cu.User.Email, $"%{term}%"));
+            }
+
+            return await q.CountAsync();
+        }
+    
+
+
+    public IQueryable<CompanyUser> QueryCompanyUsers(int companyId) =>
+    _context.CompanyUsers.AsNoTracking()
+        .Include(cu => cu.User)
+        .Include(cu => cu.Role)
+        .Where(cu => cu.CompanyId == companyId);
+
+        public Task<int> CountCompanyUsersAsync(int companyId) =>
+            _context.CompanyUsers.CountAsync(cu => cu.CompanyId == companyId);
+
 
     }
 

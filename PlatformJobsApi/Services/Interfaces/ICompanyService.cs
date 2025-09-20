@@ -1,4 +1,6 @@
-﻿using PlatformJobsApi.DTOs.Companies;
+﻿// ICompanyService.cs
+using PlatformJobsApi.DTOs.Common;
+using PlatformJobsApi.DTOs.Companies;
 
 namespace PlatformJobsApi.Services.Interfaces
 {
@@ -16,6 +18,10 @@ namespace PlatformJobsApi.Services.Interfaces
         Task<IEnumerable<CompanyTeamMemberDto>?> GetCompanyTeamAsync(int companyId);
         Task<bool> RemoveCompanyUserAsync(int companyId, int companyUserId, int actorUserId);
 
+        // هاتان الدالتان هما اللتان يستخدمهما الـController والـAngular
+        Task<PagedResult<CompanyTeamMemberDto>?> GetCompanyTeamPagedAsync(
+            int companyId, int pageIndex, int pageSize, string? search, string sortBy, string sortDir);
 
+        Task<int?> GetCompanyTeamCountAsync(int companyId);
     }
 }

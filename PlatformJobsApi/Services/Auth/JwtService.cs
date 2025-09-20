@@ -18,37 +18,37 @@ namespace PlatformJobsApi.Services.Auth
 
         public string GenerateToken(int userId, string email, List<RoleDto> roles)
         {
+            // Claims أساسية
             var claims = new List<Claim>
             {
-                new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
-                new Claim(JwtRegisteredClaimNames.Email, email),
-                // ✅ يضيف ID فريد لكل توكن لمنع Replay Attacks
+                new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
+                new Claim(ClaimTypes.Email, email),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
             };
 
-            // ✅ إضافة الأدوار كـ Claims
+            // أدوار موحّدة داخل ClaimTypes.Role
             foreach (var role in roles)
             {
-                if (role.RoleScope == "System")
+                var scope = role.RoleScope?.Trim().ToLowerInvariant(); // "system" / "company"
+                if (scope == "system")
                 {
-                    claims.Add(new Claim("system_role", role.RoleName));
+                    // مثال: system:Admin
+                    claims.Add(new Claim(ClaimTypes.Role, $"system:{role.RoleName}"));
                 }
-                else if (role.RoleScope == "Company" && role.CompanyId.HasValue)
+                else if (scope == "company" && role.CompanyId.HasValue)
                 {
-                    claims.Add(new Claim("company_role", $"{role.RoleName}:{role.CompanyId}"));
+                    // مثال: company:5:Owner أو company:5:Recruiter
+                    claims.Add(new Claim(ClaimTypes.Role, $"company:{role.CompanyId}:{role.RoleName}"));
                 }
             }
 
-            // ✅ الحصول على الإعدادات
-            var key = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]
-                                       ?? throw new InvalidOperationException("JWT Key is missing in configuration.")));
-
+            var keyStr = _configuration["Jwt:Key"]
+                ?? throw new InvalidOperationException("JWT Key is missing in configuration.");
+            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(keyStr));
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
             var expiresInMinutes = int.TryParse(_configuration["Jwt:ExpiresInMinutes"], out var minutes)
-                ? minutes
-                : 60; // القيمة الافتراضية 60 دقيقة
+                ? minutes : 60;
 
             var token = new JwtSecurityToken(
                 issuer: _configuration["Jwt:Issuer"],

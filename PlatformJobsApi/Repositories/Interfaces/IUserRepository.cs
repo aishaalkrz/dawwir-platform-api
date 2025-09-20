@@ -8,5 +8,7 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task<bool> EmailExistsAsync(string email);
         Task<bool> NationalNumberExistsAsync(string nationalNumber);
         Task AddAsync(User user);
+
+        Task<User?> GetByIdAsync(int userId);
     }
 }

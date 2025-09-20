@@ -12,7 +12,7 @@ namespace PlatformJobsApi.Services.Interfaces
         Task<bool> UpdateJobStatusAsync(int jobId, int ownerUserId, UpdateJobStatusDto dto);
         Task<List<JobSummaryDto>> SearchJobsAsync(JobSearchDto filter);
 
-
+        Task<List<JobSummaryDto>> GetLatestJobsAsync(int count);
 
     }
 }

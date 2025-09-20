@@ -1,6 +1,9 @@
-﻿using PlatformJobsApi.DTOs.Companies;
+﻿using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.DTOs.Auth.Login; // لاستخدام RoleDto في التحقق
+using PlatformJobsApi.DTOs.Common;
+using PlatformJobsApi.DTOs.Companies;
 using PlatformJobsApi.Models;
+using PlatformJobsApi.Repositories;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services.Interfaces;
 
@@ -11,6 +14,7 @@ namespace PlatformJobsApi.Services
         private readonly ICompanyRepository _companyRepository;
         private readonly ICompanyUserRepository _companyUserRepository;
         private readonly IUserRoleRepository _userRoleRepository;
+        private readonly IUserRepository _userRepository;
 
         // القيم المسموحة لحجم الشركة (مطابقة لقيود قاعدة البيانات)
         private static readonly HashSet<string> AllowedSizeRanges = new(StringComparer.OrdinalIgnoreCase)
@@ -21,11 +25,13 @@ namespace PlatformJobsApi.Services
         public CompanyService(
             ICompanyRepository companyRepository,
             ICompanyUserRepository companyUserRepository,
-            IUserRoleRepository userRoleRepository)
+            IUserRoleRepository userRoleRepository,
+            IUserRepository userRepository)
         {
             _companyRepository = companyRepository;
             _companyUserRepository = companyUserRepository;
             _userRoleRepository = userRoleRepository;
+            _userRepository = userRepository;
         }
 
         // Helper: هل لدى المستخدم أحد هذه الأدوار في شركة معيّنة؟
@@ -199,31 +205,54 @@ namespace PlatformJobsApi.Services
             await _companyRepository.UpdateCompanyAsync(company);
             return true;
         }
-
         public async Task<bool> AddCompanyUserAsync(int companyId, AddCompanyUserDto dto, int actorUserId)
         {
-           //  Owner فقط
-            var isOwner = await HasCompanyRoleAsync(actorUserId, companyId, "Owner");
+            // Owner فقط
+            var isOwner = await HasCompanyRoleAsync(actorUserId, companyId, "Owner" , "HR");
             if (!isOwner)
                 throw new UnauthorizedAccessException("Only the owner can add team members.");
 
-            //  تأكد أن الشركة موجودة → 404 لاحقًا في الكنترولر
+            // تأكد أن الشركة موجودة
             var company = await _companyRepository.GetCompanyByIdAsync(companyId);
             if (company == null) return false;
 
-            //  جلب الدور والتحقق من نطاقه (Company)
+            // حوّل الإيميل إلى UserId إن وُجد
+            int targetUserId;
+            if (!string.IsNullOrWhiteSpace(dto.Email))
+            {
+                var email = dto.Email.Trim().ToLowerInvariant();
+                var user = await _userRepository.GetByEmailAsync(email);
+                if (user == null)
+                    throw new InvalidOperationException("User with given email was not found.");
+                targetUserId = user.UserId;
+            }
+            else if (dto.UserId is int uid && uid > 0)
+            {
+                targetUserId = uid;
+            }
+            else
+            {
+                throw new ArgumentException("You must provide either Email or UserId.");
+            }
+
+            // جلب الدور والتحقق من نطاقه (Company)
             var role = await _userRoleRepository.GetRoleByIdAsync(dto.RoleId);
             if (role == null)
                 throw new InvalidOperationException("Role not found.");
-
             if (!string.Equals(role.RoleScope, "Company", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Role must be a Company-scoped role (e.g., HR or Recruiter).");
 
-            // (اختياري) يمكنك منع التكرار إن أردت بفحص مسبق في Repository
+            // منع التكرار: هل العضو موجود أصلًا في هذه الشركة؟
+            var alreadyMember = await _companyUserRepository
+                .QueryCompanyUsers(companyId)
+                .AnyAsync(cu => cu.UserId == targetUserId);
+            if (alreadyMember)
+                throw new InvalidOperationException("User is already a member of this company.");
+
             await _companyUserRepository.AddUserToCompanyAsync(new CompanyUser
             {
                 CompanyId = companyId,
-                UserId = dto.UserId,
+                UserId = targetUserId,
                 RoleId = role.RoleId,
                 CreatedAt = DateTime.UtcNow
             });
@@ -249,24 +278,99 @@ namespace PlatformJobsApi.Services
         }
         public async Task<bool> RemoveCompanyUserAsync(int companyId, int companyUserId, int actorUserId)
         {
-            // Owner فقط
+            // Owner فقط يحق له الحذف (أبقِ هذا الشرط كما عندك)
             var isOwner = await HasCompanyRoleAsync(actorUserId, companyId, "Owner");
-            if (!isOwner)
-                throw new UnauthorizedAccessException("Only the owner can remove team members.");
+            if (!isOwner) throw new UnauthorizedAccessException("Only the owner can remove team members.");
 
-            // تأكد الشركة موجودة (اختياري لو أردت 404 للشركة نفسها)
-            var company = await _companyRepository.GetCompanyByIdAsync(companyId);
-            if (company == null) return false; // سيترجم لاحقًا إلى 404 في الكنترولر
+            // جيب الهدف
+            var target = await _companyUserRepository
+                .QueryCompanyUsers(companyId)
+                .FirstOrDefaultAsync(x => x.CompanyUserId == companyUserId);
 
-            // (اختياري) منع حذف المالك الوحيد للشركة
-            // ممكن تجيب CompanyUsers وتتحقق إذا كان الهدف Owner الوحيد
+            if (target == null) return false;
+
+            // امنع حذف نفسك
+            if (target.UserId == actorUserId)
+                throw new InvalidOperationException("You cannot remove yourself.");
+
+            // امنع حذف الـOwner الوحيد
+            var isTargetOwner = string.Equals(target.Role.RoleName, "Owner", StringComparison.OrdinalIgnoreCase);
+            if (isTargetOwner)
+            {
+                var ownersCount = await _companyUserRepository
+                    .QueryCompanyUsers(companyId)
+                    .CountAsync(x => x.Role.RoleName == "Owner");
+
+                if (ownersCount <= 1)
+                    throw new InvalidOperationException("Cannot remove the only owner of the company.");
+            }
 
             return await _companyUserRepository.RemoveUserFromCompanyAsync(companyId, companyUserId);
         }
 
 
 
+        public async Task<int?> GetCompanyTeamCountAsync(int companyId)
+        {
+            // تأكيد وجود الشركة
+            var exists = await _companyRepository.GetCompanyByIdAsync(companyId);
+            if (exists == null) return null;
 
+            // الأفضل الاعتماد على Query قابلة للتوسعة
+            var q = _companyUserRepository.QueryCompanyUsers(companyId); // IQueryable<CompanyUser>
+            return await q.CountAsync();
+        }
+
+        public async Task<PagedResult<CompanyTeamMemberDto>?> GetCompanyTeamPagedAsync(
+            int companyId, int pageIndex, int pageSize, string? search, string sortBy, string sortDir)
+        {
+            var exists = await _companyRepository.GetCompanyByIdAsync(companyId);
+            if (exists == null) return null;
+
+            var q = _companyUserRepository.QueryCompanyUsers(companyId); // IQueryable<CompanyUser>
+
+            // فلترة
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var s = search.Trim().ToLower();
+                q = q.Where(cu =>
+                    (cu.User != null && (
+                        cu.User.FullName.ToLower().Contains(s) ||
+                        cu.User.Email.ToLower().Contains(s)
+                    )) ||
+                    (cu.Role != null && cu.Role.RoleName.ToLower().Contains(s))
+                );
+            }
+
+            // فرز
+            var desc = string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase);
+            q = (sortBy?.Trim()) switch
+            {
+                "FullName" => desc ? q.OrderByDescending(cu => cu.User!.FullName) : q.OrderBy(cu => cu.User!.FullName),
+                "Email" => desc ? q.OrderByDescending(cu => cu.User!.Email) : q.OrderBy(cu => cu.User!.Email),
+                "RoleName" => desc ? q.OrderByDescending(cu => cu.Role!.RoleName) : q.OrderBy(cu => cu.Role!.RoleName),
+                "JoinedAt" => desc ? q.OrderByDescending(cu => cu.CreatedAt) : q.OrderBy(cu => cu.CreatedAt),
+                _ => desc ? q.OrderByDescending(cu => cu.CreatedAt) : q.OrderBy(cu => cu.CreatedAt),
+            };
+
+            var total = await q.CountAsync();
+
+            var skip = Math.Max(0, (pageIndex - 1) * pageSize);
+            var items = await q.Skip(skip).Take(pageSize)
+                .Select(cu => new CompanyTeamMemberDto
+                {
+                    CompanyUserId = cu.CompanyUserId,
+                    UserId = cu.UserId,
+                    FullName = cu.User != null ? cu.User.FullName : string.Empty,
+                    Email = cu.User != null ? cu.User.Email : string.Empty,
+                    RoleId = cu.RoleId,
+                    RoleName = cu.Role != null ? cu.Role.RoleName : string.Empty,
+                    JoinedAt = cu.CreatedAt
+                })
+                .ToListAsync();
+
+            return new PagedResult<CompanyTeamMemberDto>(items, total, pageIndex, pageSize);
+        }
     }
+
 }
-    

@@ -1,44 +1,102 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
 using PlatformJobsApi.Data;
-using PlatformJobsApi.Models;
-using PlatformJobsApi.Repositories.Interfaces;
-using PlatformJobsApi.Repositories;
-using PlatformJobsApi.Services.Auth.Interfaces;
-using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Middlewares;
-using PlatformJobsApi.Services.Interfaces;
+using PlatformJobsApi.Repositories;
+using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services;
+using PlatformJobsApi.Services.Auth;
+using PlatformJobsApi.Services.Auth.Interfaces;
+using PlatformJobsApi.Services.Interfaces;
+using System.Security.Claims;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+// ================ Controllers ================
 builder.Services.AddControllers();
 
-// ✅ تمكين CORS
+// ================ CORS ================
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowFrontend",
-        policy => policy
-            .WithOrigins("http://localhost:4200") // عنوان Angular
-            .AllowAnyHeader()
-            .AllowAnyMethod()
-            .AllowCredentials());
+    options.AddPolicy("AllowFrontend", policy => policy
+        .WithOrigins("http://localhost:4200")
+        .AllowAnyHeader()
+        .AllowAnyMethod()
+        .AllowCredentials());
 });
 
-// ✅ إضافة Swagger
+// ================ Swagger (مع دعم JWT) ================
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(c =>
+{
+    c.SwaggerDoc("v1", new() { Title = "PlatformJobs API", Version = "v1" });
 
-// باقي الخدمات
+    var jwtSecurityScheme = new OpenApiSecurityScheme
+    {
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        Name = "Authorization",
+        In = ParameterLocation.Header,
+        Type = SecuritySchemeType.Http,
+        Description = "أدخل التوكن فقط بدون Bearer. مثال: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+        Reference = new OpenApiReference
+        {
+            Id = JwtBearerDefaults.AuthenticationScheme,
+            Type = ReferenceType.SecurityScheme
+        }
+    };
+
+    c.AddSecurityDefinition(jwtSecurityScheme.Reference.Id, jwtSecurityScheme);
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        { jwtSecurityScheme, Array.Empty<string>() }
+    });
+});
+
+// ================ Auth: JWT ================
+builder.Services.AddHttpContextAccessor();
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        var keyStr = builder.Configuration["Jwt:Key"]
+            ?? throw new InvalidOperationException("JWT Key is missing (Jwt:Key).");
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = builder.Configuration["Jwt:Issuer"],
+            ValidAudience = builder.Configuration["Jwt:Audience"],
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(keyStr)),
+            NameClaimType = ClaimTypes.NameIdentifier, // سنستخدمه لاستخراج userId
+            RoleClaimType = ClaimTypes.Role           // الأدوار بصيغة role: system:Admin / company:{id}:{Role}
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    // يمكنك لاحقًا إضافة Policies هنا إن رغبت
+    // options.AddPolicy("SystemAdmin", p => p.RequireRole("system:Admin"));
+    // options.AddPolicy("CompanyRecruiting", p => p.RequireAssertion(_ => true)); // مثال مبدئي
+});
+
+// ================ DB Context ================
+builder.Services.AddDbContext<PlatformJobsContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
+);
+
+// ================ Repos & Services ================
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
 builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IUserProfileService, UserProfileService>();
-
-builder.Services.AddDbContext<PlatformJobsContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
-);
+builder.Services.AddScoped<ICompanyService, CompanyService>();
 
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IUserRoleRepository, UserRoleRepository>();
@@ -50,26 +108,27 @@ builder.Services.AddScoped<IUserProfileRepository, UserProfileRepository>();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// ================ Pipeline ================
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI(c =>
     {
         c.SwaggerEndpoint("/swagger/v1/swagger.json", "PlatformJobs API V1");
-        c.RoutePrefix = "swagger"; // تجعل Swagger UI متاحًا على الجذر
+        c.RoutePrefix = "swagger";
     });
 }
 
-app.UseGlobalExceptionHandler();
-
 app.UseHttpsRedirection();
 
-// ✅ استخدم CORS قبل Authorization
-app.UseCors("AllowFrontend");
+app.UseRouting();                 // ✅ لازم قبل CORS
 
+app.UseCors("AllowFrontend");     // ✅ قبل Auth
+
+app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapControllers();
+//app.UseGlobalExceptionHandler();
 
+app.MapControllers();
 app.Run();

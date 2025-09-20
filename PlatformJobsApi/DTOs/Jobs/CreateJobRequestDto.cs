@@ -17,7 +17,7 @@
         public string JobType { get; set; } = null!; // Full-Time, Part-Time, etc.
         public string JobStatus { get; set; } = "Open"; // Open, Closed, Draft
         public string EducationLevel { get; set; } = null!; // High School , Bachelor's, Master's, PhD, etc.
-        public List<int>? SkillId { get; set; } 
+        public List<JobSkillInputDto>? Skills { get; set; }
         public List<int>? CategoryId { get; set; } 
     }
 }

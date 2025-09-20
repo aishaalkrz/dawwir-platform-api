@@ -1,14 +1,16 @@
-﻿using Microsoft.AspNetCore.Http;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Authorization;
+using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
 using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Services.Interfaces;
 using System.Security.Claims;
+
 namespace PlatformJobsApi.Controllers
 {
-    [Route("api/[controller]")]
     [ApiController]
+    [Route("api/[controller]")]
     [Authorize]
     public class CompanieController : ControllerBase
     {
@@ -18,10 +20,22 @@ namespace PlatformJobsApi.Controllers
         {
             _companyService = companyService;
         }
-        // POST /api/companie
+
+        // ===== Helpers =====
+        private int? GetCurrentUserId()
+        {
+            var idClaim = User.FindFirst(ClaimTypes.NameIdentifier) ?? User.FindFirst("sub");
+            if (idClaim == null) return null;
+            return int.TryParse(idClaim.Value, out var id) ? id : null;
+        }
+
+        // ===== Companies =====
+
+        // POST: /api/companie
         [HttpPost]
         [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status201Created)]
         [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status403Forbidden)]
         public async Task<ActionResult<ApiResponse<CompanyDetailDto>>> CreateCompany([FromBody] CreateCompanyRequestDto dto)
         {
@@ -52,7 +66,8 @@ namespace PlatformJobsApi.Controllers
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<CompanyDetailDto>.Fail("Forbidden"));
             }
         }
-        // GET /api/companie/{companyId}
+
+        // GET: /api/companie/{companyId}
         [HttpGet("{companyId:int}")]
         [AllowAnonymous]
         [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status200OK)]
@@ -66,17 +81,11 @@ namespace PlatformJobsApi.Controllers
             return Ok(ApiResponse<CompanyDetailDto>.Ok(company));
         }
 
-        // Helper لاستخراج الـ UserId من الـ JWT
-        private int? GetCurrentUserId()
-        {
-            var idClaim = User.FindFirst(ClaimTypes.NameIdentifier) ?? User.FindFirst("sub");
-            if (idClaim == null) return null;
-            return int.TryParse(idClaim.Value, out var id) ? id : null;
-        }
-        // PUT /api/companie/{companyId} — update company (Owner/HR)
+        // PUT: /api/companie/{companyId}
         [HttpPut("{companyId:int}")]
         [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status403Forbidden)]
         [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status404NotFound)]
         public async Task<ActionResult<ApiResponse<CompanyDetailDto>>> UpdateCompany(
@@ -97,21 +106,21 @@ namespace PlatformJobsApi.Controllers
             }
             catch (ArgumentException ex)
             {
-                // Validation errors (e.g., invalid SizeRange)
                 return BadRequest(ApiResponse<CompanyDetailDto>.Fail(ex.Message));
             }
             catch (InvalidOperationException ex)
             {
-                // Other logical errors you may choose to throw from service
                 return BadRequest(ApiResponse<CompanyDetailDto>.Fail(ex.Message));
             }
             catch (UnauthorizedAccessException)
             {
-                // Owner/HR only
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<CompanyDetailDto>.Fail("Forbidden"));
             }
         }
 
+        // ===== Team =====
+
+        // GET: /api/companie/{companyId}/team
         [HttpGet("{companyId:int}/team")]
         [ProducesResponseType(typeof(ApiResponse<IEnumerable<CompanyTeamMemberDto>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<IEnumerable<CompanyTeamMemberDto>>), StatusCodes.Status404NotFound)]
@@ -124,50 +133,37 @@ namespace PlatformJobsApi.Controllers
             return Ok(ApiResponse<IEnumerable<CompanyTeamMemberDto>>.Ok(team));
         }
 
-        // POST /api/companie/{companyId}/team — add member (Owner only)
+        // POST: /api/companie/{companyId}/team
+        // يرجع 204 No Content بدون body
         [HttpPost("{companyId:int}/team")]
-        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status204NoContent)]
-        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
-        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-        public async Task<ActionResult<ApiResponse<object>>> AddCompanyMember(
-            [FromRoute] int companyId, [FromBody] AddCompanyUserDto dto)
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult> AddCompanyMember([FromRoute] int companyId, [FromBody] AddCompanyUserDto dto)
         {
             var userId = GetCurrentUserId();
-            if (userId is null)
-                return StatusCode(StatusCodes.Status401Unauthorized, ApiResponse<object>.Fail("Unauthorized"));
+            if (userId is null) return Unauthorized();
 
             try
             {
                 var ok = await _companyService.AddCompanyUserAsync(companyId, dto, userId.Value);
-                if (!ok)
-                    return NotFound(ApiResponse<object>.Fail("Company not found"));
-
-                // ملاحظة: 204 NoContent لا يحمل Body وفق المواصفة،
-                // نستخدمه هنا كما بالمخطط السابق للحفاظ على الحالة.
-                return StatusCode(StatusCodes.Status204NoContent, ApiResponse<object>.Ok(null!, "Member added"));
+                if (!ok) return NotFound();
+                return NoContent(); // 204
             }
-            catch (ArgumentException ex)
-            {
-                return BadRequest(ApiResponse<object>.Fail(ex.Message));
-            }
-            catch (InvalidOperationException ex)
-            {
-                return BadRequest(ApiResponse<object>.Fail(ex.Message));
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("Forbidden"));
-            }
+            catch (ArgumentException ex) { return BadRequest(ex.Message); }
+            catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+            catch (UnauthorizedAccessException) { return Forbid(); }
         }
 
-        // DELETE /api/companie/{companyId}/team/{companyUserId} — remove member (Owner only)
+        // DELETE: /api/companie/{companyId}/team/{companyUserId}
         [HttpDelete("{companyId:int}/team/{companyUserId:int}")]
-        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-        public async Task<ActionResult<ApiResponse<object>>> RemoveCompanyMember(
-            [FromRoute] int companyId, [FromRoute] int companyUserId)
+        public async Task<ActionResult> RemoveCompanyMember([FromRoute] int companyId, [FromRoute] int companyUserId)
         {
             var userId = GetCurrentUserId();
             if (userId is null)
@@ -179,7 +175,6 @@ namespace PlatformJobsApi.Controllers
                 if (!removed)
                     return NotFound(ApiResponse<object>.Fail("Team member not found"));
 
-                // 204 No Content بدون جسم وفق المواصفة
                 return NoContent();
             }
             catch (UnauthorizedAccessException)
@@ -188,7 +183,36 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
+        // GET: /api/companie/{companyId}/team/paged
+        [HttpGet("{companyId:int}/team/paged")]
+        [ProducesResponseType(typeof(ApiResponse<PagedResult<CompanyTeamMemberDto>>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<PagedResult<CompanyTeamMemberDto>>), StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<ApiResponse<PagedResult<CompanyTeamMemberDto>>>> GetCompanyTeamPaged(
+            [FromRoute] int companyId,
+            [FromQuery] int pageIndex = 1,
+            [FromQuery] int pageSize = 10,
+            [FromQuery] string? search = null,
+            [FromQuery] string sortBy = "JoinedAt",
+            [FromQuery] string sortDir = "desc")
+        {
+            var paged = await _companyService.GetCompanyTeamPagedAsync(companyId, pageIndex, pageSize, search, sortBy, sortDir);
+            if (paged is null)
+                return NotFound(ApiResponse<PagedResult<CompanyTeamMemberDto>>.Fail("Company not found"));
 
+            return Ok(ApiResponse<PagedResult<CompanyTeamMemberDto>>.Ok(paged));
+        }
+
+        // GET: /api/companie/{companyId}/team/count
+        [HttpGet("{companyId:int}/team/count")]
+        [ProducesResponseType(typeof(ApiResponse<int>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<int>), StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<ApiResponse<int>>> GetCompanyTeamCount([FromRoute] int companyId)
+        {
+            var count = await _companyService.GetCompanyTeamCountAsync(companyId);
+            if (count is null)
+                return NotFound(ApiResponse<int>.Fail("Company not found"));
+
+            return Ok(ApiResponse<int>.Ok(count.Value));
+        }
     }
 }
-

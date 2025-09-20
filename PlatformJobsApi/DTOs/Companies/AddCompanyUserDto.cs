@@ -2,7 +2,9 @@
 {
     public class AddCompanyUserDto
     {
-        public int UserId { get; set; }   // العضو المراد إضافته
-        public int RoleId { get; set; }   // يجب أن يكون دور Company-scope: HR أو Recruiter
+        
+        public string? Email { get; set; }
+        public int? UserId { get; set; }
+        public int RoleId { get; set; }
     }
 }
