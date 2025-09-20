@@ -40,6 +40,6 @@ public class UserRepository : IUserRepository
     public async Task UpdateAsync(User user)
     {
         _context.Users.Update(user);
-        await _context.SaveChangesAsync(); // ✅ الحفظ مباشرة بعد التحديث
+        await _context.SaveChangesAsync(); 
     }
 }
