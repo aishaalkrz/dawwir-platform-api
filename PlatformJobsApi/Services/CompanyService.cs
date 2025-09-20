@@ -87,55 +87,6 @@ namespace PlatformJobsApi.Services
             });
         }
 
-        public async Task<CompanyDetailDto> CreateCompanyAsync(CreateCompanyRequestDto dto, int ownerUserId)
-        {
-            // التحقق من صحة SizeRange
-            if (string.IsNullOrWhiteSpace(dto.SizeRange) || !AllowedSizeRanges.Contains(dto.SizeRange))
-                throw new ArgumentException("Invalid size range.");
-
-            // تحقق من uniqueness
-            if (await _companyRepository.CompanyNameExistsAsync(dto.CompanyName))
-                throw new InvalidOperationException("Company name already exists.");
-            if (await _companyRepository.EmailExistsAsync(dto.Email))
-                throw new InvalidOperationException("Company email already exists.");
-
-            var company = new Company
-            {
-                CompanyName = dto.CompanyName.Trim(),
-                Industry = dto.Industry,
-                AddressCity = dto.AddressCity,
-                AddressState = dto.AddressState,
-                AddressCountry = dto.AddressCountry,
-                Email = dto.Email.Trim(),
-                SizeRange = dto.SizeRange
-            };
-
-            company = await _companyRepository.AddCompanyAsync(company);
-
-            // ربط المؤسِّس كـ Owner
-            var ownerRole = await _userRoleRepository.GetRoleByNameAsync("Owner");
-            if (ownerRole == null)
-                throw new InvalidOperationException("Owner role not found.");
-
-            await _companyUserRepository.AddUserToCompanyAsync(new CompanyUser
-            {
-                UserId = ownerUserId,
-                CompanyId = company.CompanyId,
-                RoleId = ownerRole.RoleId,
-                CreatedAt = DateTime.UtcNow
-            });
-
-            return new CompanyDetailDto
-            {
-                CompanyId = company.CompanyId,
-                CompanyName = company.CompanyName,
-                Email = company.Email,
-                Industry = company.Industry,
-                AddressCity = company.AddressCity,
-                SizeRange = company.SizeRange
-            };
-        }
-
         public async Task<CompanyDetailDto?> UpdateCompanyAsync(int companyId, UpdateCompanyDto dto, int actorUserId)
         {
             var company = await _companyRepository.GetCompanyByIdAsync(companyId);

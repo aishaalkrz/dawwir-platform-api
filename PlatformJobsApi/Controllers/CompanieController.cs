@@ -31,42 +31,7 @@ namespace PlatformJobsApi.Controllers
 
         // ===== Companies =====
 
-        // POST: /api/companie
-        [HttpPost]
-        [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status201Created)]
-        [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status403Forbidden)]
-        public async Task<ActionResult<ApiResponse<CompanyDetailDto>>> CreateCompany([FromBody] CreateCompanyRequestDto dto)
-        {
-            var userId = GetCurrentUserId();
-            if (userId is null)
-                return StatusCode(StatusCodes.Status401Unauthorized, ApiResponse<CompanyDetailDto>.Fail("Unauthorized"));
-
-            try
-            {
-                var created = await _companyService.CreateCompanyAsync(dto, userId.Value);
-
-                return CreatedAtAction(
-                    nameof(GetCompanyById),
-                    new { companyId = created.CompanyId },
-                    ApiResponse<CompanyDetailDto>.Ok(created, "Company created")
-                );
-            }
-            catch (ArgumentException ex)
-            {
-                return BadRequest(ApiResponse<CompanyDetailDto>.Fail(ex.Message));
-            }
-            catch (InvalidOperationException ex)
-            {
-                return BadRequest(ApiResponse<CompanyDetailDto>.Fail(ex.Message));
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<CompanyDetailDto>.Fail("Forbidden"));
-            }
-        }
-
+       
         // GET: /api/companie/{companyId}
         [HttpGet("{companyId:int}")]
         [AllowAnonymous]

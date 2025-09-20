@@ -9,7 +9,6 @@ namespace PlatformJobsApi.Services.Interfaces
         Task<CompanyDetailDto?> GetCompanyByIdAsync(int companyId);
         Task<IEnumerable<CompanySummaryDto>> GetCompaniesAsync();
 
-        Task<CompanyDetailDto> CreateCompanyAsync(CreateCompanyRequestDto dto, int ownerUserId);
         Task<CompanyDetailDto?> UpdateCompanyAsync(int companyId, UpdateCompanyDto dto, int actorUserId);
         Task<bool> DeleteCompanyAsync(int companyId, int actorUserId);
 
@@ -18,7 +17,6 @@ namespace PlatformJobsApi.Services.Interfaces
         Task<IEnumerable<CompanyTeamMemberDto>?> GetCompanyTeamAsync(int companyId);
         Task<bool> RemoveCompanyUserAsync(int companyId, int companyUserId, int actorUserId);
 
-        // هاتان الدالتان هما اللتان يستخدمهما الـController والـAngular
         Task<PagedResult<CompanyTeamMemberDto>?> GetCompanyTeamPagedAsync(
             int companyId, int pageIndex, int pageSize, string? search, string sortBy, string sortDir);
 
