@@ -11,7 +11,7 @@ namespace PlatformJobsApi.Services
         private readonly ICompanyUserRepository _companyUserRepository;
         private readonly IUserRoleRepository _userRoleRepository;
 
-        private static readonly string[] CompanyAllowedRoles = new[] { "Owner", "Recruiter" };
+        private static readonly string[] CompanyAllowedRoles = new[] { "Owner", "HR" };
 
         public JobService(
              IJobRepository jobRepository,
@@ -73,11 +73,10 @@ namespace PlatformJobsApi.Services
                       .Distinct()
                       .ToList();
 
-            if (categoryIds.Count > 0)
-                await _jobRepository.SetJobCategoriesAsync(job.JobId, categoryIds);
+            if (categoryIds.Count > 0) await _jobRepository.SetJobCategoriesAsync(job.JobId, categoryIds);
 
-            if (skillIds.Count > 0)
-                await _jobRepository.SetJobSkillsAsync(job.JobId, skillIds);
+            // skills (بالكامل)
+            if (dto.Skills?.Any() == true) await _jobRepository.SetJobSkillsAsync(job.JobId, dto.Skills!);
 
             // إعادة تحميل الوظيفة مع الـ includes للحصول على الأسماء
             job = await _jobRepository.GetJobByIdAsync(

@@ -19,7 +19,6 @@ namespace PlatformJobsApi.Controllers
             _jobService = jobService;
         }
 
-        // إنشاء وظيفة لشركة معيّنة
         [HttpPost("{companyId}")]
         public async Task<IActionResult> CreateJob(int companyId, [FromBody] CreateJobRequestDto dto)
         {
@@ -28,11 +27,9 @@ namespace PlatformJobsApi.Controllers
                 if (!ModelState.IsValid)
                     return BadRequest(ApiResponse<string>.Fail("Invalid payload."));
 
-                // استخراج الـ userId من الـ JWT
                 var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
                 if (string.IsNullOrWhiteSpace(userIdStr))
                     return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
-
                 int userId = int.Parse(userIdStr);
 
                 var result = await _jobService.CreateJobAsync(userId, companyId, dto);
@@ -41,6 +38,10 @@ namespace PlatformJobsApi.Controllers
             catch (UnauthorizedAccessException ex)
             {
                 return Unauthorized(ApiResponse<string>.Fail(ex.Message));
+            }
+            catch (ArgumentException ex) // <— مهم
+            {
+                return BadRequest(ApiResponse<string>.Fail(ex.Message));
             }
             catch (Exception ex)
             {

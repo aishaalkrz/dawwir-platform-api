@@ -25,6 +25,6 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task<List<Job>> GetLatestJobsAsync(int count);
 
 
-
+        Task SetJobSkillsAsync(int jobId, IEnumerable<JobSkillInputDto> inputs);
     }
 }

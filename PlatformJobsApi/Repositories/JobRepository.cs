@@ -239,6 +239,35 @@ namespace PlatformJobsApi.Repositories
             return sb.ToString().Normalize(NormalizationForm.FormC);
         }
 
+        public async Task SetJobSkillsAsync(int jobId, IEnumerable<JobSkillInputDto> inputs)
+        {
+            var incoming = inputs.ToList();
+            var existing = await _context.JobSkills.Where(x => x.JobId == jobId).ToListAsync();
+
+            var toDelete = existing.Where(e => !incoming.Any(i => i.SkillId == e.SkillId)).ToList();
+            _context.JobSkills.RemoveRange(toDelete);
+
+            foreach (var i in incoming)
+            {
+                var row = existing.FirstOrDefault(e => e.SkillId == i.SkillId);
+                if (row is null)
+                {
+                    _context.JobSkills.Add(new JobSkill
+                    {
+                        JobId = jobId,
+                        SkillId = i.SkillId,
+                        RequiredProficiency = i.RequiredProficiency,
+                        IsMandatory = i.IsMandatory
+                    });
+                }
+                else
+                {
+                    row.RequiredProficiency = i.RequiredProficiency;
+                    row.IsMandatory = i.IsMandatory;
+                }
+            }
+            await _context.SaveChangesAsync();
+        }
 
     }
 }
