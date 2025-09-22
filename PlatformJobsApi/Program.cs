@@ -100,6 +100,7 @@ builder.Services.AddScoped<ICompanyService, CompanyService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<ISkillService, SkillService>();
 builder.Services.AddScoped<IJobCategoryService, JobCategoryService>();
+builder.Services.AddScoped<IRoleService, RoleService>();
 
 
 builder.Services.AddScoped<IUserRepository, UserRepository>();
@@ -112,6 +113,9 @@ builder.Services.AddScoped<IUserProfileRepository, UserProfileRepository>();
 builder.Services.AddScoped<ISkillRepository, SkillRepository>();
 builder.Services.AddScoped<IJobCategoryRepository, JobCategoryRepository>();
 builder.Services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
+builder.Services.AddScoped<IRoleRepository, RoleRepository>();
+
+
 
 var app = builder.Build();
 

@@ -47,5 +47,14 @@ namespace PlatformJobsApi.Repositories
             RoleScope = r.RoleScope,
             CompanyId = null // System/Company يحدده المستهلك لاحقًا إن لزم
         };
+
+        public Task<List<Role>> GetCompanyAssignableRolesAsync() =>
+            _db.Roles
+                .Where(r => r.RoleScope == "Company")
+                .OrderBy(r => r.RoleName)
+                .ToListAsync();
+
+        public Task<Role?> GetByIdAsync(int roleId) =>
+            _db.Roles.FirstOrDefaultAsync(r => r.RoleId == roleId);
     }
 }

@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
+using PlatformJobsApi.DTOs.Role;
 using PlatformJobsApi.Helpers;
+using PlatformJobsApi.Services;
 using PlatformJobsApi.Services.Interfaces;
 using System.Security.Claims;
 
@@ -15,10 +17,12 @@ namespace PlatformJobsApi.Controllers
     public class CompanieController : ControllerBase
     {
         private readonly ICompanyService _companyService;
+        private readonly IRoleService _roleService;
 
-        public CompanieController(ICompanyService companyService)
+        public CompanieController(ICompanyService companyService, IRoleService roleService)
         {
             _companyService = companyService;
+            _roleService = roleService;
         }
 
         // ===== Helpers =====
@@ -178,6 +182,19 @@ namespace PlatformJobsApi.Controllers
                 return NotFound(ApiResponse<int>.Fail("Company not found"));
 
             return Ok(ApiResponse<int>.Ok(count.Value));
+        }
+
+
+        [HttpGet("{companyId:int}/roles")]
+        [ProducesResponseType(typeof(ApiResponse<List<RoleOptionDto>>), StatusCodes.Status200OK)]
+        public async Task<ActionResult<ApiResponse<List<RoleOptionDto>>>> GetCompanyRoles(int companyId)
+        {
+            var userId = GetCurrentUserId();
+            if (userId is null)
+                return Unauthorized(ApiResponse<List<RoleOptionDto>>.Fail("Unauthorized"));
+
+            var roles = await _roleService.GetCompanyAssignableRolesAsync(companyId, userId.Value);
+            return Ok(ApiResponse<List<RoleOptionDto>>.Ok(roles.ToList()));
         }
     }
 }
