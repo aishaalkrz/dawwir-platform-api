@@ -21,5 +21,9 @@ namespace PlatformJobsApi.Services.Interfaces
             int companyId, int pageIndex, int pageSize, string? search, string sortBy, string sortDir);
 
         Task<int?> GetCompanyTeamCountAsync(int companyId);
+
+        Task<bool> UpdateCompanyUserAsync(int companyId, int companyUserId, UpdateCompanyUserRoleDto dto, int actorUserId);
+
+
     }
 }

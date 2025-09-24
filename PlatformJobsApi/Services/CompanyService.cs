@@ -260,6 +260,72 @@ namespace PlatformJobsApi.Services
         }
 
 
+        // تحديث دور عضو في فريق الشركة
+        public async Task<bool> UpdateCompanyUserAsync(int companyId, int companyUserId, UpdateCompanyUserRoleDto dto,int actorUserId)
+        {
+            // 1) صلاحيات: Owner أو HR
+            var canEdit = await HasCompanyRoleAsync(actorUserId, companyId, "Owner", "HR");
+            if (!canEdit)
+                throw new UnauthorizedAccessException("You do not have permission to update team roles.");
+
+            // 2) التحقق من وجود العضو الهدف ضمن الشركة
+            var target = await _companyUserRepository
+                .QueryCompanyUsers(companyId)
+                .Include(x => x.Role)
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(x => x.CompanyUserId == companyUserId);
+
+            if (target == null) return false;
+
+            // 3) جلب الدور الجديد والتحقق من النطاق
+            var newRole = await _userRoleRepository.GetRoleByIdAsync(dto.RoleId);
+            if (newRole == null)
+                throw new InvalidOperationException("Role not found.");
+
+            if (!string.Equals(newRole.RoleScope, "Company", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Role must be a Company-scoped role.");
+
+            // لا شيء تغيّر
+            if (target.RoleId == newRole.RoleId)
+                return true;
+
+            // 4) قواعد Owner
+            bool targetIsOwner = string.Equals(target.Role?.RoleName, "Owner", StringComparison.OrdinalIgnoreCase);
+            bool newRoleIsOwner = string.Equals(newRole.RoleName, "Owner", StringComparison.OrdinalIgnoreCase);
+            bool actorIsOwner = await HasCompanyRoleAsync(actorUserId, companyId, "Owner");
+
+            // ترقية إلى Owner مسموحة فقط للـ Owner
+            if (newRoleIsOwner && !actorIsOwner)
+                throw new UnauthorizedAccessException("Only an Owner can assign the Owner role.");
+
+            // منع إزالة آخر Owner
+            if (targetIsOwner && !newRoleIsOwner)
+            {
+                var ownersCount = await _companyUserRepository
+                    .QueryCompanyUsers(companyId)
+                    .CountAsync(x => x.Role.RoleName == "Owner");
+
+                if (ownersCount <= 1)
+                    throw new InvalidOperationException("Cannot remove the only owner of the company.");
+            }
+
+            // منع السيناريو: الـ actor ينزل نفسه من Owner وهو آخر Owner
+            if (target.UserId == actorUserId && targetIsOwner && !newRoleIsOwner)
+            {
+                var ownersCount = await _companyUserRepository
+                    .QueryCompanyUsers(companyId)
+                    .CountAsync(x => x.Role.RoleName == "Owner");
+
+                if (ownersCount <= 1)
+                    throw new InvalidOperationException("You cannot demote yourself as the only owner.");
+            }
+
+            // 5) التعديل
+            // يفضّل يكون عندك مسار Repository للتحديث:
+            var ok = await _companyUserRepository.UpdateUserRoleAsync(target.CompanyUserId, newRole.RoleId);
+            return ok;
+        }
+
 
         public async Task<int?> GetCompanyTeamCountAsync(int companyId)
         {
