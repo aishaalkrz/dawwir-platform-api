@@ -122,7 +122,7 @@ namespace PlatformJobsApi.Repositories
             return await q.CountAsync();
         }
     
-
+        
 
     public IQueryable<CompanyUser> QueryCompanyUsers(int companyId) =>
     _context.CompanyUsers.AsNoTracking()
@@ -133,6 +133,18 @@ namespace PlatformJobsApi.Repositories
         public Task<int> CountCompanyUsersAsync(int companyId) =>
             _context.CompanyUsers.CountAsync(cu => cu.CompanyId == companyId);
 
+        //  تحديث دور عضو في الشركة 
+        public async Task<bool> UpdateUserRoleAsync(int companyUserId, int newRoleId)
+        {
+            var entity = await _context.CompanyUsers
+                .FirstOrDefaultAsync(cu => cu.CompanyUserId == companyUserId);
+
+            if (entity == null) return false;
+
+            entity.RoleId = newRoleId;
+            await _context.SaveChangesAsync();
+            return true;
+        }
 
     }
 
