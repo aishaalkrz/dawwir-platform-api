@@ -1,6 +1,7 @@
 ﻿// ICompanyService.cs
 using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
+using PlatformJobsApi.DTOs.UserProfile;
 
 namespace PlatformJobsApi.Services.Interfaces
 {
@@ -23,6 +24,7 @@ namespace PlatformJobsApi.Services.Interfaces
         Task<int?> GetCompanyTeamCountAsync(int companyId);
 
         Task<bool> UpdateCompanyUserAsync(int companyId, int companyUserId, UpdateCompanyUserRoleDto dto, int actorUserId);
+        Task<UserProfileDto?> GetCompanyUserProfileAsync(int companyId, int userId, int actorUserId);
 
 
     }

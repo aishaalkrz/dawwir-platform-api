@@ -2,6 +2,7 @@
 using PlatformJobsApi.DTOs.Auth.Login; // لاستخدام RoleDto في التحقق
 using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
+using PlatformJobsApi.DTOs.UserProfile;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories;
 using PlatformJobsApi.Repositories.Interfaces;
@@ -385,9 +386,28 @@ namespace PlatformJobsApi.Services
                     JoinedAt = cu.CreatedAt
                 })
                 .ToListAsync();
-
             return new PagedResult<CompanyTeamMemberDto>(items, total, pageIndex, pageSize);
         }
+
+        // استرجاع ملف شخصي لمستخدم في شركة مع صلاحيات: Owner / HR أو نفس المستخدم
+        public async Task<UserProfileDto?> GetCompanyUserProfileAsync(int companyId, int userId, int actorUserId)
+        {
+            // Owner / HR أو نفس المستخدم فقط
+            var actorIsOwnerOrHr = await HasCompanyRoleAsync(actorUserId, companyId, "Owner", "HR");
+            var isSelf = actorUserId == userId;
+            if (!actorIsOwnerOrHr && !isSelf)
+                throw new UnauthorizedAccessException();
+
+            // تأكد أن المستخدم عضو في هذه الشركة
+            var isMember = await _companyUserRepository
+                .QueryCompanyUsers(companyId)
+                .AnyAsync(cu => cu.UserId == userId);
+
+            if (!isMember) return null;
+
+            return await _userRepository.GetUserProfileDtoAsync(userId);
+        }
+
     }
 
 }
