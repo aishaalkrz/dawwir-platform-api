@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
 using PlatformJobsApi.DTOs.Role;
+using PlatformJobsApi.DTOs.UserProfile;
 using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Services;
 using PlatformJobsApi.Services.Interfaces;
@@ -198,6 +199,35 @@ namespace PlatformJobsApi.Controllers
 
             return Ok(ApiResponse<PagedResult<CompanyTeamMemberDto>>.Ok(paged));
         }
+        // الحصول على بروفايل مستخدم معين في شركة
+        // GET: /api/companie/{companyId}/team/{userId}/profile
+        [HttpGet("{companyId:int}/team/{userId:int}/profile")]
+        [ProducesResponseType(typeof(ApiResponse<UserProfileDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<UserProfileDto>), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ApiResponse<UserProfileDto>), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ApiResponse<UserProfileDto>), StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<ApiResponse<UserProfileDto>>> GetCompanyUserProfile(
+            [FromRoute] int companyId, [FromRoute] int userId)
+        {
+            var actorId = GetCurrentUserId();
+            if (actorId is null)
+                return Unauthorized(ApiResponse<UserProfileDto>.Fail("Unauthorized"));
+
+            try
+            {
+                var profile = await _companyService.GetCompanyUserProfileAsync(companyId, userId, actorId.Value);
+                if (profile is null)
+                    return NotFound(ApiResponse<UserProfileDto>.Fail("Profile not found or user not in this company"));
+
+                return Ok(ApiResponse<UserProfileDto>.Ok(profile));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<UserProfileDto>.Fail("Forbidden"));
+            }
+        }
+
+
 
         // GET: /api/companie/{companyId}/team/count
         [HttpGet("{companyId:int}/team/count")]
