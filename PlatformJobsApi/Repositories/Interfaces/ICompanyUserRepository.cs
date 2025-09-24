@@ -25,5 +25,6 @@ namespace PlatformJobsApi.Repositories.Interfaces
 
 
 
+
     }
 }

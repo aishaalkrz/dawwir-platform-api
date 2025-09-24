@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
+using PlatformJobsApi.DTOs.UserProfile;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 
@@ -42,4 +43,42 @@ public class UserRepository : IUserRepository
         _context.Users.Update(user);
         await _context.SaveChangesAsync(); 
     }
+    // استرجاع بيانات الملف الشخصي للمستخدم مع المهارات واللغات
+    public async Task<UserProfileDto?> GetUserProfileDtoAsync(int userId)
+    {
+        return await _context.Users
+            .AsNoTracking()
+            .Where(u => u.UserId == userId)
+            .Select(u => new UserProfileDto
+            {
+                UserId = u.UserId,
+                FullName = u.FullName,
+                Email = u.Email,
+                Gender = u.UserProfile != null ? u.UserProfile.Gender : null,
+                DateOfBirth = u.UserProfile != null ? u.UserProfile.DateOfBirth : null,
+                Bio = u.UserProfile != null ? u.UserProfile.Bio : null,
+                LinkedInUrl = u.UserProfile != null ? u.UserProfile.LinkedinUrl : null,
+                GitHubUrl = u.UserProfile != null ? u.UserProfile.GithubUrl : null,
+                ProfilePhoto = u.UserProfile != null ? u.UserProfile.ProfilePhoto : null,
+                AddressCity = u.UserProfile != null ? u.UserProfile.AddressCity : null,
+                AddressState = u.UserProfile != null ? u.UserProfile.AddressState : null,
+                AddressCountry = u.UserProfile != null ? u.UserProfile.AddressCountry : null,
+                EmploymentStatus = u.UserProfile != null ? u.UserProfile.EmploymentStatus : null!,
+                EducationLevel = u.UserProfile != null ? u.UserProfile.EducationLevel : null,
+                EducationField = u.UserProfile != null ? u.UserProfile.EducationField : null,
+                ResumePath = u.UserProfile != null ? u.UserProfile.ResumePath : null,
+                ResumeUploadedAt = u.UserProfile != null ? u.UserProfile.ResumeUploadedAt : null,
+                SalaryMin = u.UserProfile != null ? u.UserProfile.SalaryMin : null,
+                Skills = u.UserSkills.Select(us => new UserSkillDto
+                {
+                    SkillId = us.SkillId,
+                    SkillName = us.Skill != null ? us.Skill.SkillName : string.Empty,
+                    Proficiency = us.Proficiency,
+                    YearsExperience = us.YearsExperience
+                }).ToList(),
+                Languages = u.UserLanguages.Select(ul => ul.Language).ToList()
+            })
+            .FirstOrDefaultAsync();
+    }
+
 }
