@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Jobs;
 using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Services.Interfaces;
@@ -49,14 +50,15 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
-        // عرض وظائف شركة (نجعلها عامة)
         [HttpGet("~/api/companies/{companyId}/jobs")]
         [AllowAnonymous]
-        public async Task<IActionResult> GetCompanyJobs(int companyId)
+        public async Task<IActionResult> GetCompanyJobs(int companyId, [FromQuery] JobQuery q)
         {
-            var jobs = await _jobService.GetCompanyJobsAsync(companyId);
-            return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
+            var result = await _jobService.GetCompanyJobsAsync(companyId, q);
+            return Ok(ApiResponse<PagedResult<JobSummaryDto>>.Ok(result));
         }
+
+
 
         // عرض وظيفة محددة (عام)
         [HttpGet("{jobId}")]

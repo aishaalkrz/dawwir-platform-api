@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
+using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Jobs;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
@@ -175,39 +176,6 @@ namespace PlatformJobsApi.Repositories
             await _context.SaveChangesAsync();
         }
 
-        // ---------- Skills (one-to-many via join entity JobSkill) ----------
-        public async Task SetJobSkillsAsync(int jobId, IEnumerable<int> skillIds)
-        {
-            // نفترض وجود DbSet<JobSkill> وعمود SkillId وربما Navigation Skill
-            var job = await _context.Jobs
-                .Include(j => j.JobSkills)
-                .FirstOrDefaultAsync(j => j.JobId == jobId);
-
-            if (job == null) throw new KeyNotFoundException($"Job {jobId} not found.");
-
-            var incoming = skillIds.Distinct().ToList();
-            var existing = job.JobSkills.Select(s => s.SkillId).ToList();
-
-            // remove obsolete
-            var obsolete = job.JobSkills.Where(js => !incoming.Contains(js.SkillId)).ToList();
-            if (obsolete.Count > 0)
-                _context.Set<JobSkill>().RemoveRange(obsolete);
-
-            // add missing
-            var toAdd = incoming.Except(existing).ToList();
-            foreach (var id in toAdd)
-            {
-                job.JobSkills.Add(new JobSkill
-                {
-                    JobId = jobId,
-                    SkillId = id
-                    // لو عندك خصائص إضافية (مثل SkillName) عدّل هنا
-                });
-            }
-
-            await _context.SaveChangesAsync();
-        }
-
         public async Task<List<Job>> GetLatestJobsAsync(int count)
         {
             return await _context.Jobs
@@ -239,6 +207,7 @@ namespace PlatformJobsApi.Repositories
             return sb.ToString().Normalize(NormalizationForm.FormC);
         }
 
+
         public async Task SetJobSkillsAsync(int jobId, IEnumerable<JobSkillInputDto> inputs)
         {
             var incoming = inputs.ToList();
@@ -267,6 +236,80 @@ namespace PlatformJobsApi.Repositories
                 }
             }
             await _context.SaveChangesAsync();
+        }
+
+        public async Task<PagedResult<JobSummaryDto>> GetCompanyJobsPageAsync(int companyId, JobQuery q)
+        {
+            var query = _context.Jobs
+                .AsNoTracking()
+                .Where(j => j.CompanyId == companyId);
+
+            // فلاتر
+            if (!string.IsNullOrWhiteSpace(q.Search))
+            {
+                var s = q.Search.Trim();
+                query = query.Where(j => j.Title.Contains(s));
+            }
+            if (!string.IsNullOrWhiteSpace(q.Status))
+                query = query.Where(j => j.JobStatus == q.Status);
+            if (!string.IsNullOrWhiteSpace(q.Type))
+                query = query.Where(j => j.JobType == q.Type);
+            if (!string.IsNullOrWhiteSpace(q.Level))
+                query = query.Where(j => j.ExperienceLevel == q.Level);
+            if (!string.IsNullOrWhiteSpace(q.City))
+                query = query.Where(j => j.LocationCity == q.City);
+            if (q.IsRemote.HasValue)
+                query = query.Where(j => j.IsRemote == q.IsRemote.Value);
+
+            // إجمالي قبل التقسيم
+            var total = await query.CountAsync();
+
+            // ترتيب
+            query = q.Sort switch
+            {
+                "oldest" => query.OrderBy(j => j.PostedAt),
+                "salaryDesc" => query.OrderByDescending(j => j.SalaryMax ?? j.SalaryMin ?? 0),
+                "salaryAsc" => query.OrderBy(j => j.SalaryMin ?? j.SalaryMax ?? 0),
+                _ => query.OrderByDescending(j => j.PostedAt) // newest
+            };
+
+            // ترقيم صفحات
+            var page = q.Page <= 0 ? 1 : q.Page;
+            var pageSize = (q.PageSize <= 0 || q.PageSize > 100) ? 20 : q.PageSize;
+
+            // الإسقاط إلى DTO (مع OrdersCount اختياريًا)
+            var items = await query
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(j => new JobSummaryDto
+                {
+                    JobId = j.JobId,
+                    Title = j.Title,
+                    CompanyName = j.Company.CompanyName,
+                    LocationCity = j.LocationCity,
+                    JobType = j.JobType,
+                    ExperienceLevel = j.ExperienceLevel,
+                    JobStatus = j.JobStatus,
+                    PostedAt = j.PostedAt,
+                    SalaryMin = j.SalaryMin,
+                    SalaryMax = j.SalaryMax,
+                    IsRemote = j.IsRemote,
+                    OrdersCount = q.IncludeOrdersCount
+                                       ? _context.Orders.Count(o => o.JobId == j.JobId)  // Subquery آمن
+                                       : (int?)null
+                })
+                .ToListAsync();
+
+            return new PagedResult<JobSummaryDto>(items, total, page, pageSize);
+        }
+        public async Task<int> ExpireJobsAsync(DateTime now)
+        {
+            return await _context.Jobs
+                .Where(j =>
+                    j.JobDeadline != null &&
+                    j.JobDeadline < now &&
+                    (j.JobStatus == "Open" || j.JobStatus == "Paused"))
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.JobStatus, "Cancelled"));
         }
 
     }

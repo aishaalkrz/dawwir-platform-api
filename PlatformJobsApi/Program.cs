@@ -101,6 +101,9 @@ builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<ISkillService, SkillService>();
 builder.Services.AddScoped<IJobCategoryService, JobCategoryService>();
 builder.Services.AddScoped<IRoleService, RoleService>();
+builder.Services.AddHostedService<ExpireJobsService>();
+
+
 
 
 builder.Services.AddScoped<IUserRepository, UserRepository>();

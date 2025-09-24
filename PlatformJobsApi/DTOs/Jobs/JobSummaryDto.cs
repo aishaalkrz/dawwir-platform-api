@@ -13,6 +13,8 @@
         public decimal? SalaryMin { get; set; }
         public decimal? SalaryMax { get; set; }
         public bool IsRemote { get; set; }
+
+        public int? OrdersCount { get; set; }
     }
 
 }

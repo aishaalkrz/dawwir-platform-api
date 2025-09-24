@@ -33,8 +33,25 @@ public class UserRepository : IUserRepository
 
     public async Task AddAsync(User user)
     {
+        using var tx = await _context.Database.BeginTransactionAsync();
+
         _context.Users.Add(user);
         await _context.SaveChangesAsync();
+
+        if (user.UserProfile == null)
+        {
+            user.UserProfile = new UserProfile
+            {
+                UserId = user.UserId,
+                EmploymentStatus = "Not Set",
+                CreatedAt = DateTime.UtcNow
+            };
+        }
+
+        _context.UserProfiles.Add(user.UserProfile);
+        await _context.SaveChangesAsync();
+
+        await tx.CommitAsync();
     }
 
     public async Task UpdateAsync(User user)

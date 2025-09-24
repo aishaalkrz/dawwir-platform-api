@@ -1,11 +1,12 @@
-﻿using PlatformJobsApi.DTOs.Jobs;
+﻿using PlatformJobsApi.DTOs.Common;
+using PlatformJobsApi.DTOs.Jobs;
 
 namespace PlatformJobsApi.Services.Interfaces
 {
     public interface IJobService
     {
         Task<JobDetailDto> CreateJobAsync(int ownerUserId, int companyId, CreateJobRequestDto dto);
-        Task<List<JobSummaryDto>> GetCompanyJobsAsync(int companyId);
+        Task<PagedResult<JobSummaryDto>> GetCompanyJobsAsync(int companyId, JobQuery q);
         Task<JobDetailDto?> GetJobByIdAsync(int jobId);
         Task<bool> UpdateJobAsync(int jobId, int ownerUserId, UpdateJobRequestDto dto);
         Task<bool> DeleteJobAsync(int jobId, int ownerUserId);

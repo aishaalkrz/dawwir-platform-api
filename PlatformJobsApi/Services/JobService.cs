@@ -1,4 +1,5 @@
-﻿using PlatformJobsApi.DTOs.Jobs;
+﻿using PlatformJobsApi.DTOs.Common;
+using PlatformJobsApi.DTOs.Jobs;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services.Interfaces;
@@ -97,6 +98,7 @@ namespace PlatformJobsApi.Services
                 LanguagesRequired = job.LanguagesRequired,
                 IsRemote = job.IsRemote,
                 JobType = job.JobType,
+                JobDeadline = job.JobDeadline,
                 ExperienceLevel = job.ExperienceLevel,
                 EducationLevel = job.EducationLevel,
                 JobStatus = job.JobStatus,
@@ -122,24 +124,10 @@ namespace PlatformJobsApi.Services
 
             };
         }
-
-        public async Task<List<JobSummaryDto>> GetCompanyJobsAsync(int companyId)
+        public async Task<PagedResult<JobSummaryDto>> GetCompanyJobsAsync(int companyId, JobQuery q)
         {
-            var jobs = await _jobRepository.GetJobsByCompanyIdAsync(companyId);
-            return jobs.Select(job => new JobSummaryDto
-            {
-                JobId = job.JobId,
-                Title = job.Title,
-                CompanyName = job.Company?.CompanyName,
-                LocationCity = job.LocationCity,
-                JobType = job.JobType,
-                ExperienceLevel = job.ExperienceLevel,
-                JobStatus = job.JobStatus,
-                IsRemote = job.IsRemote,
-                PostedAt = job.PostedAt,
-                SalaryMin = job.SalaryMin,
-                SalaryMax = job.SalaryMax
-            }).ToList();
+            await _jobRepository.ExpireJobsAsync(DateTime.Now);
+            return await _jobRepository.GetCompanyJobsPageAsync(companyId, q);
         }
 
         public async Task<JobDetailDto?> GetJobByIdAsync(int jobId)
@@ -151,6 +139,16 @@ namespace PlatformJobsApi.Services
                 includeSkills: true
             );
             if (job == null) return null;
+
+            // حارس انتهاء الصلاحية
+            var now = DateTime.Now;
+            if (job.JobDeadline.HasValue &&
+                job.JobDeadline.Value < now &&
+                (job.JobStatus == "Open" || job.JobStatus == "Paused"))
+            {
+                job.JobStatus = "Cancelled";
+                await _jobRepository.UpdateJobAsync(job);   // نحفظه فعليًا
+            }
 
             return new JobDetailDto
             {
@@ -165,23 +163,22 @@ namespace PlatformJobsApi.Services
                 JobType = job.JobType,
                 ExperienceLevel = job.ExperienceLevel,
                 EducationLevel = job.EducationLevel,
-                JobStatus = job.JobStatus,
+                JobStatus = job.JobStatus,      // ستكون Cancelled إن انتهت
                 PostedAt = job.PostedAt,
                 SalaryMin = job.SalaryMin,
                 SalaryMax = job.SalaryMax,
                 Description = job.Description,
                 Benefits = job.Benefits,
-                Categories = job.Categories?.Select(c => c.CategoryName).ToList() ?? new List<string>(),
+                Categories = job.Categories?.Select(c => c.CategoryName).ToList() ?? new(),
                 Skills = job.JobSkills?
-                .Select(js => js.Skill != null ? js.Skill.SkillName : null)
-                .Where(n => !string.IsNullOrWhiteSpace(n))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList()
-                ?? new List<string>(),
-
-
+                    .Select(js => js.Skill != null ? js.Skill.SkillName : null)
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList() ?? new(),
+                JobDeadline = job.JobDeadline   // تأكد أنها موجودة في DTO
             };
         }
+
 
         public async Task<bool> UpdateJobAsync(int jobId, int ownerUserId, UpdateJobRequestDto dto)
         {
@@ -206,7 +203,6 @@ namespace PlatformJobsApi.Services
             job.JobType = dto.JobType;
             job.JobStatus = dto.JobStatus;
             job.EducationLevel = dto.EducationLevel;
-
             await _jobRepository.UpdateJobAsync(job);
 
             // (اختياري) لو أضفت لاحقاً Update يتضمن CategoryIds/SkillIds
@@ -261,6 +257,8 @@ namespace PlatformJobsApi.Services
         }
         public async Task<List<JobSummaryDto>> GetLatestJobsAsync(int count)
         {
+
+            await _jobRepository.ExpireJobsAsync(DateTime.Now);
             var jobs = await _jobRepository.GetLatestJobsAsync(count);
             return jobs.Select(job => new JobSummaryDto
             {
