@@ -362,7 +362,7 @@ namespace PlatformJobsApi.Services
             var exists = await _companyRepository.GetCompanyByIdAsync(companyId);
             if (exists == null) return null;
 
-            var q = _companyUserRepository.QueryCompanyUsers(companyId); // IQueryable<CompanyUser>
+            var q = _companyUserRepository.QueryCompanyUsers(companyId); 
 
             // فلترة
             if (!string.IsNullOrWhiteSpace(search))
