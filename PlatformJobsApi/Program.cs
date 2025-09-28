@@ -134,7 +134,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-
+app.UseStaticFiles();
 app.UseRouting();                 // ✅ لازم قبل CORS
 
 app.UseCors("AllowFrontend");     // ✅ قبل Auth

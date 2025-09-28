@@ -16,6 +16,7 @@ namespace PlatformJobsApi.Services
         private readonly ICompanyUserRepository _companyUserRepository;
         private readonly IUserRoleRepository _userRoleRepository;
         private readonly IUserRepository _userRepository;
+        private readonly IWebHostEnvironment _env;
 
         // القيم المسموحة لحجم الشركة (مطابقة لقيود قاعدة البيانات)
         private static readonly HashSet<string> AllowedSizeRanges = new(StringComparer.OrdinalIgnoreCase)
@@ -27,12 +28,14 @@ namespace PlatformJobsApi.Services
             ICompanyRepository companyRepository,
             ICompanyUserRepository companyUserRepository,
             IUserRoleRepository userRoleRepository,
-            IUserRepository userRepository)
+            IUserRepository userRepository,
+            IWebHostEnvironment env)
         {
             _companyRepository = companyRepository;
             _companyUserRepository = companyUserRepository;
             _userRoleRepository = userRoleRepository;
             _userRepository = userRepository;
+            _env = env;
         }
 
         // Helper: هل لدى المستخدم أحد هذه الأدوار في شركة معيّنة؟
@@ -52,8 +55,7 @@ namespace PlatformJobsApi.Services
             var company = await _companyRepository.GetCompanyByIdAsync(companyId);
             if (company == null) return null;
 
-            // إن رغبت بإرجاع إحصاءات حقيقية: استدعِ GetCompanyStatsAsync هنا.
-            // var (jobsCount, teamCount, avgRating) = await _companyRepository.GetCompanyStatsAsync(companyId);
+            var stats = await _companyRepository.GetCompanyStatsAsync(companyId);
 
             return new CompanyDetailDto
             {
@@ -64,14 +66,16 @@ namespace PlatformJobsApi.Services
                 AddressState = company.AddressState,
                 AddressCountry = company.AddressCountry,
                 Email = company.Email,
-                Website = company.Website,
                 Phone = company.Phone,
+                Website = company.Website,
+                LogoUrl = company.LogoUrl,
                 SizeRange = company.SizeRange,
                 FoundedYear = company.FoundedYear,
                 Description = company.Description,
-                JobsCount = 0,   // ضع القيم الحقيقية إذا فعّلت الإحصاءات
-                TeamCount = 0,
-                AvgRating = null
+
+                JobsCount = stats.JobsCount,
+                TeamCount = stats.TeamCount,
+                AvgRating = stats.AvgRating
             };
         }
 
@@ -98,32 +102,44 @@ namespace PlatformJobsApi.Services
             if (!canEdit)
                 throw new UnauthorizedAccessException("You do not have permission to update this company.");
 
-            // (اختياري) التحقق من صحة SizeRange عند السماح بتعديله
-            if (!string.IsNullOrWhiteSpace(dto.SizeRange) && !AllowedSizeRanges.Contains(dto.SizeRange))
-                throw new ArgumentException("Invalid size range.");
+            // تحقّق SizeRange إن وصل (وإلا لا تغيّر)
+            if (dto.SizeRange != null)
+            {
+                var s = dto.SizeRange.Trim();
+                if (string.IsNullOrEmpty(s)) throw new ArgumentException("SizeRange must not be empty.");
+                if (!AllowedSizeRanges.Contains(s)) throw new ArgumentException("Invalid size range.");
+                company.SizeRange = s;
+            }
 
-            company.Industry = dto.Industry ?? company.Industry;
-            company.AddressCity = dto.AddressCity ?? company.AddressCity;
-            company.AddressState = dto.AddressState ?? company.AddressState;
-            company.AddressCountry = dto.AddressCountry ?? company.AddressCountry;
-            company.Phone = dto.Phone ?? company.Phone;
-            company.Website = dto.Website ?? company.Website;
-            company.LogoUrl = dto.LogoUrl ?? company.LogoUrl;
-            company.SizeRange = dto.SizeRange ?? company.SizeRange;
-            company.FoundedYear = dto.FoundedYear ?? company.FoundedYear;
-            company.Description = dto.Description ?? company.Description;
+            // سنة التأسيس إن وصلت
+            if (dto.FoundedYear.HasValue)
+            {
+                var y = dto.FoundedYear.Value;
+                var max = DateTime.UtcNow.Year + 1;
+                if (y < 1800 || y > max) throw new ArgumentException("FoundedYear is out of range.");
+                company.FoundedYear = y;
+            }
+
+            // Website إن وصل → طبّع البروتوكول وتحقق من صحة الـURL
+            if (dto.Website != null)
+                company.Website = NormalizeWebsite(dto.Website); // قد تعود null لو فاضي
+
+            // LogoUrl إن وصل
+            if (dto.LogoUrl != null)
+                company.LogoUrl = NormalizeOrNull(dto.LogoUrl);
+
+            // باقي الحقول النصّية (التفريغ = null)
+            if (dto.Industry != null) company.Industry = NormalizeOrNull(dto.Industry);
+            if (dto.AddressCity != null) company.AddressCity = NormalizeOrNull(dto.AddressCity);
+            if (dto.AddressState != null) company.AddressState = NormalizeOrNull(dto.AddressState);
+            if (dto.AddressCountry != null) company.AddressCountry = NormalizeOrNull(dto.AddressCountry);
+            if (dto.Phone != null) company.Phone = NormalizeOrNull(dto.Phone);
+            if (dto.Description != null) company.Description = NormalizeOrNull(dto.Description);
 
             await _companyRepository.UpdateCompanyAsync(company);
 
-            return new CompanyDetailDto
-            {
-                CompanyId = company.CompanyId,
-                CompanyName = company.CompanyName,
-                Email = company.Email,
-                Industry = company.Industry,
-                AddressCity = company.AddressCity,
-                SizeRange = company.SizeRange
-            };
+            // IMPORTANT: ارجع الـDTO الكامل الموحّد
+            return await GetCompanyByIdAsync(companyId);
         }
 
         public async Task<bool> DeleteCompanyAsync(int companyId, int actorUserId)
@@ -225,7 +241,8 @@ namespace PlatformJobsApi.Services
                 Email = cu.User?.Email ?? string.Empty,
                 RoleId = cu.RoleId,
                 RoleName = cu.Role?.RoleName ?? string.Empty,
-                JoinedAt = cu.CreatedAt
+                JoinedAt = cu.CreatedAt,
+                ProfilePhoto = cu.User?.UserProfile ?.ProfilePhoto ?? string.Empty,
             });
         }
         public async Task<bool> RemoveCompanyUserAsync(int companyId, int companyUserId, int actorUserId)
@@ -375,19 +392,85 @@ namespace PlatformJobsApi.Services
 
             var skip = Math.Max(0, (pageIndex - 1) * pageSize);
             var items = await q.Skip(skip).Take(pageSize)
-                .Select(cu => new CompanyTeamMemberDto
-                {
-                    CompanyUserId = cu.CompanyUserId,
-                    UserId = cu.UserId,
-                    FullName = cu.User != null ? cu.User.FullName : string.Empty,
-                    Email = cu.User != null ? cu.User.Email : string.Empty,
-                    RoleId = cu.RoleId,
-                    RoleName = cu.Role != null ? cu.Role.RoleName : string.Empty,
-                    JoinedAt = cu.CreatedAt
-                })
+              .Select(cu => new CompanyTeamMemberDto
+              {
+                  CompanyUserId = cu.CompanyUserId,
+                  UserId = cu.UserId,
+                  FullName = cu.User != null ? cu.User.FullName : string.Empty,
+                  Email = cu.User != null ? cu.User.Email : string.Empty,
+                  RoleId = cu.RoleId,
+                  RoleName = cu.Role != null ? cu.Role.RoleName : string.Empty,
+                  JoinedAt = cu.CreatedAt,
+                  ProfilePhoto = cu.User != null ? cu.User.UserProfile!.ProfilePhoto : null,
+
+              })
                 .ToListAsync();
             return new PagedResult<CompanyTeamMemberDto>(items, total, pageIndex, pageSize);
         }
+
+
+        public async Task<CompanyDetailDto?> UpdateCompanyLogoAsync(int companyId, IFormFile file, int actorUserId)
+        {
+            // صلاحيات: Owner أو HR
+            var canEdit = await HasCompanyRoleAsync(actorUserId, companyId, "Owner", "HR");
+            if (!canEdit)
+                throw new UnauthorizedAccessException("You do not have permission to update this company.");
+
+            var company = await _companyRepository.GetCompanyByIdAsync(companyId);
+            if (company == null) return null;
+
+            // تحقق من الامتداد والحجم
+            var maxSize = 5 * 1024 * 1024; // 5MB
+            if (file.Length > maxSize)
+                throw new ArgumentException("File too large (max 5MB).");
+
+            var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
+            var ext = Path.GetExtension(file.FileName);
+            if (string.IsNullOrWhiteSpace(ext) || !allowed.Contains(ext))
+                throw new ArgumentException("Only JPG, PNG, WEBP are allowed.");
+
+            // مجلد الحفظ
+            var webroot = _env.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
+            var folder = Path.Combine(webroot, "uploads", "logos");
+            Directory.CreateDirectory(folder);
+
+            // اسم ملف فريد
+            var fileName = $"{Guid.NewGuid():N}{ext}";
+            var fullPath = Path.Combine(folder, fileName);
+
+            // حفظ الملف
+            using (var stream = System.IO.File.Create(fullPath))
+                await file.CopyToAsync(stream);
+
+            // مسار نسبي يمكن عرضه مباشرة عبر StaticFiles
+            var relativeUrl = $"/uploads/logos/{fileName}";
+
+            // تحدیث الحقل
+            company.LogoUrl = relativeUrl;
+            await _companyRepository.UpdateCompanyAsync(company);
+
+            // رجّع DTO كامل (بما لديك من حقول)
+            return new CompanyDetailDto
+            {
+                CompanyId = company.CompanyId,
+                CompanyName = company.CompanyName,
+                Industry = company.Industry,
+                AddressCity = company.AddressCity,
+                AddressState = company.AddressState,
+                AddressCountry = company.AddressCountry,
+                Email = company.Email,
+                Phone = company.Phone,
+                Website = company.Website,
+                LogoUrl = company.LogoUrl,
+                SizeRange = company.SizeRange,
+                FoundedYear = company.FoundedYear,
+                Description = company.Description,
+                JobsCount = 0,
+                TeamCount = 0,
+                AvgRating = null
+            };
+        }
+
 
         // استرجاع ملف شخصي لمستخدم في شركة مع صلاحيات: Owner / HR أو نفس المستخدم
         public async Task<UserProfileDto?> GetCompanyUserProfileAsync(int companyId, int userId, int actorUserId)
@@ -407,7 +490,33 @@ namespace PlatformJobsApi.Services
 
             return await _userRepository.GetUserProfileDtoAsync(userId);
         }
+        private static string? NormalizeOrNull(string? s)
+        {
+            if (s == null) return null;           // لم تُرسل
+            var t = s.Trim();
+            return t.Length == 0 ? (string?)null : t;
+        }
+
+        private static string? NormalizeWebsite(string? s)
+        {
+            if (s == null) return null;           // لم تُرسل
+            var t = s.Trim();
+            if (t.Length == 0) return null;       // تفريغ
+
+            if (!t.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !t.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                t = "https://" + t;
+            }
+
+            return Uri.TryCreate(t, UriKind.Absolute, out _) ? t
+                 : throw new ArgumentException("Invalid website URL.");
+        }
 
     }
+
+
+
+
 
 }

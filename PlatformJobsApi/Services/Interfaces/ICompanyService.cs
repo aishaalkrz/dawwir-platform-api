@@ -23,6 +23,9 @@ namespace PlatformJobsApi.Services.Interfaces
 
         Task<int?> GetCompanyTeamCountAsync(int companyId);
 
+        Task<CompanyDetailDto?> UpdateCompanyLogoAsync(int companyId, IFormFile file, int actorUserId);
+
+
         Task<bool> UpdateCompanyUserAsync(int companyId, int companyUserId, UpdateCompanyUserRoleDto dto, int actorUserId);
         Task<UserProfileDto?> GetCompanyUserProfileAsync(int companyId, int userId, int actorUserId);
 

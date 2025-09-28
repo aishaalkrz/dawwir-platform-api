@@ -14,5 +14,7 @@
         public string RoleName { get; set; } = null!;
 
         public DateTime JoinedAt { get; set; }
+
+        public string? ProfilePhoto { get; set; }
     }
 }

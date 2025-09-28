@@ -254,7 +254,37 @@ namespace PlatformJobsApi.Controllers
             var roles = await _roleService.GetCompanyAssignableRolesAsync(companyId, userId.Value);
             return Ok(ApiResponse<List<RoleOptionDto>>.Ok(roles.ToList()));
         }
+        [HttpPost("{companyId:int}/logo")]
+        [Consumes("multipart/form-data")]
+        [RequestSizeLimit(5_000_000)] // حد 5MB
+        public async Task<ActionResult<ApiResponse<CompanyDetailDto>>> UploadLogo(
+    [FromRoute] int companyId,
+    IFormFile file)
+        {
+            var userId = GetCurrentUserId();
+            if (userId is null)
+                return StatusCode(StatusCodes.Status401Unauthorized, ApiResponse<CompanyDetailDto>.Fail("Unauthorized"));
 
+            if (file == null || file.Length == 0)
+                return BadRequest(ApiResponse<CompanyDetailDto>.Fail("No file uploaded."));
+
+            try
+            {
+                var updated = await _companyService.UpdateCompanyLogoAsync(companyId, file, userId.Value);
+                if (updated is null)
+                    return NotFound(ApiResponse<CompanyDetailDto>.Fail("Company not found"));
+
+                return Ok(ApiResponse<CompanyDetailDto>.Ok(updated, "Logo updated"));
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ApiResponse<CompanyDetailDto>.Fail(ex.Message));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<CompanyDetailDto>.Fail("Forbidden"));
+            }
+        }
 
     }
 }
