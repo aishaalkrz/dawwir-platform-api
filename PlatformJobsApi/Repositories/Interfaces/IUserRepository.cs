@@ -1,4 +1,5 @@
-﻿using PlatformJobsApi.Models;
+﻿using PlatformJobsApi.DTOs.UserProfile;
+using PlatformJobsApi.Models;
 
 namespace PlatformJobsApi.Repositories.Interfaces
 {
@@ -11,5 +12,7 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task UpdateAsync(User user);
 
         Task<User?> GetByIdAsync(int userId);
+        Task<UserProfileDto?> GetUserProfileDtoAsync(int userId);
+
     }
 }

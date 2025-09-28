@@ -20,6 +20,10 @@ namespace PlatformJobsApi.Repositories.Interfaces
 
         IQueryable<CompanyUser> QueryCompanyUsers(int companyId);
         Task<int> CountCompanyUsersAsync(int companyId);
+        Task<bool> UpdateUserRoleAsync(int companyUserId, int newRoleId);
+
+
+
 
 
     }

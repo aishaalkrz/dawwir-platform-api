@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
 using PlatformJobsApi.DTOs.Role;
+using PlatformJobsApi.DTOs.UserProfile;
 using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Services;
 using PlatformJobsApi.Services.Interfaces;
@@ -151,6 +152,34 @@ namespace PlatformJobsApi.Controllers
                 return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.Fail("Forbidden"));
             }
         }
+        // تعديل دور عضو في الشركة
+
+        // PUT: /api/companie/{companyId}/team/{companyUserId}
+        [HttpPut("{companyId:int}/team/{companyUserId:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult> UpdateCompanyMember(
+            [FromRoute] int companyId,
+            [FromRoute] int companyUserId,
+            [FromBody] UpdateCompanyUserRoleDto dto)
+        {
+            var userId = GetCurrentUserId();
+            if (userId is null) return Unauthorized();
+
+            try
+            {
+                var ok = await _companyService.UpdateCompanyUserAsync(companyId, companyUserId, dto, userId.Value);
+                if (!ok) return NotFound();   // الشركة أو العضو غير موجود
+                return NoContent();           // 204
+            }
+            catch (ArgumentException ex) { return BadRequest(ex.Message); }
+            catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+            catch (UnauthorizedAccessException) { return Forbid(); }
+        }
+
 
         // GET: /api/companie/{companyId}/team/paged
         [HttpGet("{companyId:int}/team/paged")]
@@ -170,6 +199,35 @@ namespace PlatformJobsApi.Controllers
 
             return Ok(ApiResponse<PagedResult<CompanyTeamMemberDto>>.Ok(paged));
         }
+        // الحصول على بروفايل مستخدم معين في شركة
+        // GET: /api/companie/{companyId}/team/{userId}/profile
+        [HttpGet("{companyId:int}/team/{userId:int}/profile")]
+        [ProducesResponseType(typeof(ApiResponse<UserProfileDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<UserProfileDto>), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ApiResponse<UserProfileDto>), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ApiResponse<UserProfileDto>), StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<ApiResponse<UserProfileDto>>> GetCompanyUserProfile(
+            [FromRoute] int companyId, [FromRoute] int userId)
+        {
+            var actorId = GetCurrentUserId();
+            if (actorId is null)
+                return Unauthorized(ApiResponse<UserProfileDto>.Fail("Unauthorized"));
+
+            try
+            {
+                var profile = await _companyService.GetCompanyUserProfileAsync(companyId, userId, actorId.Value);
+                if (profile is null)
+                    return NotFound(ApiResponse<UserProfileDto>.Fail("Profile not found or user not in this company"));
+
+                return Ok(ApiResponse<UserProfileDto>.Ok(profile));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<UserProfileDto>.Fail("Forbidden"));
+            }
+        }
+
+
 
         // GET: /api/companie/{companyId}/team/count
         [HttpGet("{companyId:int}/team/count")]
@@ -196,5 +254,7 @@ namespace PlatformJobsApi.Controllers
             var roles = await _roleService.GetCompanyAssignableRolesAsync(companyId, userId.Value);
             return Ok(ApiResponse<List<RoleOptionDto>>.Ok(roles.ToList()));
         }
+
+
     }
 }
