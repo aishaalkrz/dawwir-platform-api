@@ -1,4 +1,6 @@
-﻿using PlatformJobsApi.DTOs.Common;
+﻿using Microsoft.EntityFrameworkCore;
+using PlatformJobsApi.Data;
+using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Jobs;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
@@ -11,19 +13,23 @@ namespace PlatformJobsApi.Services
         private readonly IJobRepository _jobRepository;
         private readonly ICompanyUserRepository _companyUserRepository;
         private readonly IUserRoleRepository _userRoleRepository;
+        private readonly PlatformJobsContext _ctx;
 
         private static readonly string[] CompanyAllowedRoles = new[] { "Owner", "HR" };
 
         public JobService(
-             IJobRepository jobRepository,
-             ICompanyUserRepository companyUserRepository,
-             IUserRoleRepository userRoleRepository)
+            IJobRepository jobRepository,
+            ICompanyUserRepository companyUserRepository,
+            IUserRoleRepository userRoleRepository,
+            PlatformJobsContext ctx)
         {
             _jobRepository = jobRepository;
             _companyUserRepository = companyUserRepository;
             _userRoleRepository = userRoleRepository;
+            _ctx = ctx; // ✅ إصلاح
         }
 
+        // ==== Auth ====
         private async Task<bool> CanManageJobsAsync(int userId, int companyId)
         {
             var systemRoles = await _userRoleRepository.GetSystemRolesForUserAsync(userId);
@@ -40,6 +46,7 @@ namespace PlatformJobsApi.Services
                 CompanyAllowedRoles.Contains(r.RoleName, StringComparer.OrdinalIgnoreCase));
         }
 
+        // ==== Create ====
         public async Task<JobDetailDto> CreateJobAsync(int ownerUserId, int companyId, CreateJobRequestDto dto)
         {
             if (!await CanManageJobsAsync(ownerUserId, companyId))
@@ -51,7 +58,7 @@ namespace PlatformJobsApi.Services
                 Title = dto.Title,
                 SalaryMin = dto.SalaryMin,
                 SalaryMax = dto.SalaryMax,
-                JobDeadline = dto.JobDeadline,
+                JobDeadline = dto.JobDeadline,          // يفترض أنها DateTime? في الـ DTO
                 LanguagesRequired = dto.LanguagesRequired,
                 LocationCity = dto.LocationCity,
                 LocationState = dto.LocationState,
@@ -65,79 +72,37 @@ namespace PlatformJobsApi.Services
                 EducationLevel = dto.EducationLevel
             };
 
-            job = await _jobRepository.AddJobAsync(job);
-
-            // ربط الكاتيجوري والمهارات لو أُرسلت IDs
-            var categoryIds = (dto.CategoryId ?? new List<int>()).Distinct().ToList();
-            var skillIds = (dto.Skills ?? new List<JobSkillInputDto>())
-                      .Select(s => s.SkillId)
-                      .Distinct()
-                      .ToList();
-
-            if (categoryIds.Count > 0) await _jobRepository.SetJobCategoriesAsync(job.JobId, categoryIds);
-
-            // skills (بالكامل)
-            if (dto.Skills?.Any() == true) await _jobRepository.SetJobSkillsAsync(job.JobId, dto.Skills!);
-
-            // إعادة تحميل الوظيفة مع الـ includes للحصول على الأسماء
-            job = await _jobRepository.GetJobByIdAsync(
-                job.JobId,
-                includeCompany: true,
-                includeCategories: true,
-                includeSkills: true
-            ) ?? job;
-
-            return new JobDetailDto
+            using (var tx = await _ctx.Database.BeginTransactionAsync())
             {
-                JobId = job.JobId,
-                Title = job.Title,
-                CompanyName = job.Company?.CompanyName ?? string.Empty,
-                LocationCity = job.LocationCity,
-                LocationState = job.LocationState,
-                LocationCountry = job.LocationCountry,
-                LanguagesRequired = job.LanguagesRequired,
-                IsRemote = job.IsRemote,
-                JobType = job.JobType,
-                JobDeadline = job.JobDeadline,
-                ExperienceLevel = job.ExperienceLevel,
-                EducationLevel = job.EducationLevel,
-                JobStatus = job.JobStatus,
-                PostedAt = job.PostedAt,
-                SalaryMin = job.SalaryMin,
-                SalaryMax = job.SalaryMax,
-                Description = job.Description,
-                Benefits = job.Benefits,
+                job = await _jobRepository.AddJobAsync(job);
 
+                var categoryIds = (dto.CategoryId ?? new List<int>()).Distinct().ToList();
+                if (categoryIds.Count > 0)
+                    await _jobRepository.SetJobCategoriesAsync(job.JobId, categoryIds);
 
+                if (dto.Skills?.Any() == true)
+                    await _jobRepository.SetJobSkillsAsync(job.JobId, dto.Skills!);
 
-                // ⬇️ أسماء واضحة
-                Categories = job.Categories?.Select(c => c.CategoryName).ToList() ?? new List<string>(),
-                Skills = job.JobSkills?
-                .Select(js => js.Skill != null ? js.Skill.SkillName : null)
-                .Where(n => !string.IsNullOrWhiteSpace(n))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList()
-                ?? new List<string>(),
+                await tx.CommitAsync();
+            }
 
+            var loaded = await _jobRepository.GetJobByIdAsync(job.JobId, includeCompany: true, includeCategories: true, includeSkills: true)
+                         ?? job;
 
-
-
-            };
+            return MapToDetail(loaded);
         }
+
+        // ==== Read (paged) ====
         public async Task<PagedResult<JobSummaryDto>> GetCompanyJobsAsync(int companyId, JobQuery q)
         {
             await _jobRepository.ExpireJobsAsync(DateTime.Now);
             return await _jobRepository.GetCompanyJobsPageAsync(companyId, q);
         }
 
+        // ==== Read (detail) ====
         public async Task<JobDetailDto?> GetJobByIdAsync(int jobId)
         {
-            var job = await _jobRepository.GetJobByIdAsync(
-                jobId,
-                includeCompany: true,
-                includeCategories: true,
-                includeSkills: true
-            );
+            var job = await _jobRepository.GetJobByIdAsync(jobId, includeCompany: true, includeCategories: true, includeSkills: true);
             if (job == null) return null;
 
             // حارس انتهاء الصلاحية
@@ -147,44 +112,21 @@ namespace PlatformJobsApi.Services
                 (job.JobStatus == "Open" || job.JobStatus == "Paused"))
             {
                 job.JobStatus = "Cancelled";
-                await _jobRepository.UpdateJobAsync(job);   // نحفظه فعليًا
+                await _jobRepository.UpdateJobAsync(job);
             }
 
-            return new JobDetailDto
-            {
-                JobId = job.JobId,
-                Title = job.Title,
-                CompanyName = job.Company?.CompanyName ?? string.Empty,
-                LocationCity = job.LocationCity,
-                LocationState = job.LocationState,
-                LocationCountry = job.LocationCountry,
-                LanguagesRequired = job.LanguagesRequired,
-                IsRemote = job.IsRemote,
-                JobType = job.JobType,
-                ExperienceLevel = job.ExperienceLevel,
-                EducationLevel = job.EducationLevel,
-                JobStatus = job.JobStatus,      // ستكون Cancelled إن انتهت
-                PostedAt = job.PostedAt,
-                SalaryMin = job.SalaryMin,
-                SalaryMax = job.SalaryMax,
-                Description = job.Description,
-                Benefits = job.Benefits,
-                Categories = job.Categories?.Select(c => c.CategoryName).ToList() ?? new(),
-                Skills = job.JobSkills?
-                    .Select(js => js.Skill != null ? js.Skill.SkillName : null)
-                    .Where(n => !string.IsNullOrWhiteSpace(n))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList() ?? new(),
-                JobDeadline = job.JobDeadline   // تأكد أنها موجودة في DTO
-            };
+            return MapToDetail(job);
         }
 
-
+        // ==== Update (basic fields + relations) ====
         public async Task<bool> UpdateJobAsync(int jobId, int ownerUserId, UpdateJobRequestDto dto)
         {
-            var job = await _jobRepository.GetJobByIdAsync(jobId);
+            if (jobId != dto.JobId) throw new ArgumentException("Mismatched job ID.");
+
+            var job = await _jobRepository.GetJobByIdAsync(jobId, includeCompany: true, includeCategories: false, includeSkills: false);
             if (job == null) return false;
 
+            // ✅ تفعيل الصلاحيات
             if (!await CanManageJobsAsync(ownerUserId, job.CompanyId))
                 throw new UnauthorizedAccessException("Not allowed to update jobs for this company.");
 
@@ -203,15 +145,25 @@ namespace PlatformJobsApi.Services
             job.JobType = dto.JobType;
             job.JobStatus = dto.JobStatus;
             job.EducationLevel = dto.EducationLevel;
-            await _jobRepository.UpdateJobAsync(job);
 
-            // (اختياري) لو أضفت لاحقاً Update يتضمن CategoryIds/SkillIds
-            // await _jobRepository.SetJobCategoriesAsync(job.JobId, dto.CategoryIds ?? new List<int>());
-            // await _jobRepository.SetJobSkillsAsync(job.JobId, dto.SkillIds ?? new List<int>());
+            using (var tx = await _ctx.Database.BeginTransactionAsync())
+            {
+                await _jobRepository.UpdateJobAsync(job);
+
+                // استبدال العلاقات إن أُرسلت
+                if (dto.CategoryId != null)
+                    await _jobRepository.SetJobCategoriesAsync(job.JobId, dto.CategoryId);
+
+                if (dto.Skills != null)
+                    await _jobRepository.SetJobSkillsAsync(job.JobId, dto.Skills);
+
+                await tx.CommitAsync();
+            }
 
             return true;
         }
 
+        // ==== Delete ====
         public async Task<bool> DeleteJobAsync(int jobId, int ownerUserId)
         {
             var job = await _jobRepository.GetJobByIdAsync(jobId);
@@ -224,6 +176,7 @@ namespace PlatformJobsApi.Services
             return true;
         }
 
+        // ==== Update status only ====
         public async Task<bool> UpdateJobStatusAsync(int jobId, int ownerUserId, UpdateJobStatusDto dto)
         {
             var job = await _jobRepository.GetJobByIdAsync(jobId);
@@ -237,44 +190,73 @@ namespace PlatformJobsApi.Services
             return true;
         }
 
+        // ==== Search & latest ====
         public async Task<List<JobSummaryDto>> SearchJobsAsync(JobSearchDto filter)
         {
             var jobs = await _jobRepository.SearchJobsAsync(filter);
-            return jobs.Select(job => new JobSummaryDto
+            return jobs.Select(j => new JobSummaryDto
             {
-                JobId = job.JobId,
-                Title = job.Title,
-                CompanyName = job.Company?.CompanyName ?? "",
-                LocationCity = job.LocationCity,
-                JobType = job.JobType,
-                ExperienceLevel = job.ExperienceLevel,
-                JobStatus = job.JobStatus,
-                PostedAt = job.PostedAt,
-                SalaryMin = job.SalaryMin,
-                SalaryMax = job.SalaryMax,
-                IsRemote = job.IsRemote
+                JobId = j.JobId,
+                Title = j.Title,
+                CompanyName = j.Company?.CompanyName ?? "",
+                LocationCity = j.LocationCity,
+                JobType = j.JobType,
+                ExperienceLevel = j.ExperienceLevel,
+                JobStatus = j.JobStatus,
+                PostedAt = j.PostedAt,
+                SalaryMin = j.SalaryMin,
+                SalaryMax = j.SalaryMax,
+                IsRemote = j.IsRemote
             }).ToList();
         }
+
         public async Task<List<JobSummaryDto>> GetLatestJobsAsync(int count)
         {
-
             await _jobRepository.ExpireJobsAsync(DateTime.Now);
             var jobs = await _jobRepository.GetLatestJobsAsync(count);
-            return jobs.Select(job => new JobSummaryDto
+            return jobs.Select(j => new JobSummaryDto
             {
-                JobId = job.JobId,
-                Title = job.Title,
-                CompanyName = job.Company?.CompanyName ?? "",
-                LocationCity = job.LocationCity,
-                JobType = job.JobType,
-                ExperienceLevel = job.ExperienceLevel,
-                JobStatus = job.JobStatus,
-                PostedAt = job.PostedAt,
-                SalaryMin = job.SalaryMin,
-                SalaryMax = job.SalaryMax,
-                IsRemote = job.IsRemote
+                JobId = j.JobId,
+                Title = j.Title,
+                CompanyName = j.Company?.CompanyName ?? "",
+                LocationCity = j.LocationCity,
+                JobType = j.JobType,
+                ExperienceLevel = j.ExperienceLevel,
+                JobStatus = j.JobStatus,
+                PostedAt = j.PostedAt,
+                SalaryMin = j.SalaryMin,
+                SalaryMax = j.SalaryMax,
+                IsRemote = j.IsRemote
             }).ToList();
         }
 
+        // ==== Mapper ====
+        private static JobDetailDto MapToDetail(Job job) => new JobDetailDto
+        {
+            JobId = job.JobId,
+            Title = job.Title,
+            CompanyName = job.Company?.CompanyName ?? string.Empty,
+            LocationCity = job.LocationCity,
+            LocationState = job.LocationState,
+            LocationCountry = job.LocationCountry,
+            LanguagesRequired = job.LanguagesRequired,
+            IsRemote = job.IsRemote,
+            JobType = job.JobType,
+            JobDeadline = job.JobDeadline,
+            ExperienceLevel = job.ExperienceLevel,
+            EducationLevel = job.EducationLevel,
+            JobStatus = job.JobStatus,
+            PostedAt = job.PostedAt,
+            SalaryMin = job.SalaryMin,
+            SalaryMax = job.SalaryMax,
+            Description = job.Description,
+            Benefits = job.Benefits,
+            Categories = job.Categories?.Select(c => c.CategoryName).ToList() ?? new(),
+            Skills = job.JobSkills?
+                .Select(js => js.Skill != null ? js.Skill.SkillName : null)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList() ?? new(),
+        };
     }
 }
