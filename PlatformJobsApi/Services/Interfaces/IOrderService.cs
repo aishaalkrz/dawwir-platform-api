@@ -8,7 +8,7 @@ namespace PlatformJobsApi.Services.Interfaces
         Task<List<OrderSummaryDto>> GetOrdersByJobIdAsync(int jobId);
         Task<List<OrderSummaryDto>> GetOrdersByCompanyIdAsync(int companyId);
         Task<List<OrderSummaryDto>> GetOrdersByUserIdAsync(int userId);
-        Task<bool> UpdateOrderStatusAsync(int orderId, UpdateOrderStatusRequestDto dto);
+        Task<bool> UpdateOrderStatusAsync(int orderId, UpdateOrderStatusRequestDto dto, int actorUserId);
 
     }
 }
