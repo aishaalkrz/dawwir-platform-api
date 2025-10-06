@@ -230,6 +230,10 @@ namespace PlatformJobsApi.Services
             }).ToList();
         }
 
+
+        public Task<List<JobSummaryDto>> GetJobsByIdsAsync(IEnumerable<int> ids)
+            => _jobRepository.GetJobSummariesByIdsAsync(ids);
+
         // ==== Mapper ====
         private static JobDetailDto MapToDetail(Job job) => new JobDetailDto
         {
@@ -258,5 +262,28 @@ namespace PlatformJobsApi.Services
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList() ?? new(),
         };
+
+
+        // ===== Saved Jobs (per user) =====
+        public Task SaveJobForUserAsync(int userId, int jobId)
+            => _jobRepository.SaveJobForUserAsync(userId, jobId);
+
+        public Task UnsaveJobForUserAsync(int userId, int jobId)
+            => _jobRepository.UnsaveJobForUserAsync(userId, jobId);
+
+        public async Task<List<JobSummaryDto>> GetSavedJobsForUserAsync(int userId)
+        {
+            var ids = await _jobRepository.GetSavedJobIdsForUserAsync(userId);
+            if (ids == null || ids.Count == 0) return new List<JobSummaryDto>();
+
+            var list = await _jobRepository.GetJobSummariesByIdsAsync(ids);
+            // علّمها محفوظة
+            foreach (var j in list) j.IsSaved = true;
+            return list;
+        }
+
+        public Task<HashSet<int>> GetSavedJobIdsForUserAsync(int userId)
+            => _jobRepository.GetSavedJobIdsForUserAsync(userId);
+
     }
 }

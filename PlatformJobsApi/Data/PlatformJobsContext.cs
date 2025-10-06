@@ -21,6 +21,8 @@ public partial class PlatformJobsContext : DbContext
 
     public virtual DbSet<Company> Companies { get; set; }
 
+    public virtual DbSet<UserSavedJob> UserSavedJobs { get; set; }
+
     public virtual DbSet<CompanyReview> CompanyReviews { get; set; }
 
     public virtual DbSet<CompanyUser> CompanyUsers { get; set; }
@@ -291,6 +293,10 @@ public partial class PlatformJobsContext : DbContext
             entity.HasOne(d => d.User).WithMany(p => p.Orders)
                 .HasForeignKey(d => d.UserId)
                 .HasConstraintName("FK__Orders__user_id__6E01572D");
+
+            entity.HasIndex(e => new { e.UserId, e.JobId })
+           .IsUnique()
+           .HasDatabaseName("UX_Orders_User_Job");
         });
 
         modelBuilder.Entity<Role>(entity =>
@@ -351,6 +357,21 @@ public partial class PlatformJobsContext : DbContext
             entity.Property(e => e.PasswordHash)
                 .HasMaxLength(255)
                 .HasColumnName("password_hash");
+            
+
+            entity.Property(e => e.DeactivatedAt)
+      .HasColumnName("deactivated_at");
+
+            entity.Property(e => e.DeactivateReason)
+                  .HasMaxLength(200)
+                  .HasColumnName("deactivate_reason");
+
+            entity.HasIndex(e => new { e.IsActive, e.DeactivatedAt })
+                  .HasDatabaseName("IX_Users_IsActive_DeactivatedAt");
+
+        
+
+
         });
 
         modelBuilder.Entity<UserLanguage>(entity =>
@@ -488,10 +509,42 @@ public partial class PlatformJobsContext : DbContext
                 .HasColumnName("session_id");
             entity.Property(e => e.UserId).HasColumnName("user_id");
 
-            entity.HasOne(d => d.User).WithMany(p => p.UsersAudits)
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+
+            entity.HasOne(d => d.User)
+                .WithMany(p => p.UsersAudits)
                 .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.SetNull)    // ← المهم
                 .HasConstraintName("FK__UsersAudi__user___0C85DE4D");
         });
+        // ========= UserSavedJobs (جدول ربط: Users <-> Jobs) =========
+        modelBuilder.Entity<UserSavedJob>(entity =>
+        {
+            entity.ToTable("UserSavedJobs");
+
+            entity.HasKey(e => new { e.UserId, e.JobId })
+                  .HasName("PK_UserSavedJobs");
+
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.JobId).HasColumnName("job_id");
+            entity.Property(e => e.SavedAt)
+                  .HasColumnName("saved_at")
+                  .HasDefaultValueSql("(sysutcdatetime())");
+
+            // علاقة مع Users
+            entity.HasOne(e => e.User)
+                  .WithMany(u => u.SavedJobs)   
+                  .HasForeignKey(e => e.UserId)
+                  .HasConstraintName("FK_UserSavedJobs_Users");
+
+            // علاقة مع Jobs
+            entity.HasOne(e => e.Job)
+                  .WithMany(j => j.SavedByUsers)   
+                  .HasForeignKey(e => e.JobId)
+                  .HasConstraintName("FK_UserSavedJobs_Jobs");
+        });
+
+
 
         OnModelCreatingPartial(modelBuilder);
     }

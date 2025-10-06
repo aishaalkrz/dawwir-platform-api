@@ -27,5 +27,12 @@ namespace PlatformJobsApi.Repositories.Interfaces
 
         Task<PagedResult<JobSummaryDto>> GetCompanyJobsPageAsync(int companyId, JobQuery q);
         Task SetJobSkillsAsync(int jobId, IEnumerable<JobSkillInputDto> inputs);
+
+        Task<List<JobSummaryDto>> GetJobSummariesByIdsAsync(IEnumerable<int> ids);
+
+        Task<HashSet<int>> GetSavedJobIdsForUserAsync(int userId);
+        Task SaveJobForUserAsync(int userId, int jobId);
+        Task UnsaveJobForUserAsync(int userId, int jobId);
+        Task<List<Job>> GetJobsByIdsRawAsync(IEnumerable<int> ids); // لو بدك ترجّع Jobs وتعمل لها mapping في الخدمة
     }
 }

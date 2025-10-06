@@ -48,4 +48,6 @@ public partial class Job
     public virtual ICollection<Order> Orders { get; set; } = new List<Order>();
 
     public virtual ICollection<JobCategory> Categories { get; set; } = new List<JobCategory>();
+
+    public virtual ICollection<UserSavedJob> SavedByUsers { get; set; } = new List<UserSavedJob>();
 }

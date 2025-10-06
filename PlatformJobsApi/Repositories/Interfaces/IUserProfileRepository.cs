@@ -27,5 +27,11 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task<UserLanguage?> GetUserLanguageAsync(int userId, string language);
         Task AddUserLanguageAsync(UserLanguage language);
         Task RemoveUserLanguageAsync(UserLanguage language);
+
+
+
+        Task UpdateProfilePhotoAsync(int userId, string relativePath);               // صورة البروفايل
+        Task<bool> AddOrUpdateSkillAsync(int userId, int skillId, int prof, int yrs); // اختياري: راحة
+        Task<bool> AddLanguageIdempotentAsync(int userId, string language);
     }
 }

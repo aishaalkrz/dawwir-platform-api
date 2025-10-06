@@ -312,5 +312,80 @@ namespace PlatformJobsApi.Repositories
                 .ExecuteUpdateAsync(s => s.SetProperty(j => j.JobStatus, "Cancelled"));
         }
 
+        public async Task<List<JobSummaryDto>> GetJobSummariesByIdsAsync(IEnumerable<int> ids)
+        {
+            var idList = ids?.Distinct().ToList() ?? new();
+            if (idList.Count == 0) return new List<JobSummaryDto>();
+
+            // نحافظ على ترتيب الإدخال
+            var order = idList.Select((id, idx) => new { id, idx })
+                              .ToDictionary(x => x.id, x => x.idx);
+
+            var items = await _context.Jobs
+                .AsNoTracking()
+                .Where(j => idList.Contains(j.JobId))
+                .Select(j => new JobSummaryDto
+                {
+                    JobId = j.JobId,
+                    Title = j.Title,
+                    CompanyName = j.Company.CompanyName,   // EF يترجمها Left Join في الـ projection
+                    LocationCity = j.LocationCity!,
+                    JobType = j.JobType,
+                    ExperienceLevel = j.ExperienceLevel,
+                    JobStatus = j.JobStatus,
+                    PostedAt = j.PostedAt,
+                    SalaryMin = j.SalaryMin,
+                    SalaryMax = j.SalaryMax,
+                    IsRemote = j.IsRemote,
+                    OrdersCount = _context.Orders.Count(o => o.JobId == j.JobId)
+                })
+                .ToListAsync();
+
+            // نعيد الترتيب مثل ترتيب الـ IDs
+            return items.OrderBy(x => order.TryGetValue(x.JobId, out var i) ? i : int.MaxValue).ToList();
+        }
+
+
+        public async Task<HashSet<int>> GetSavedJobIdsForUserAsync(int userId)
+        {
+            return (await _context.UserSavedJobs
+                .Where(x => x.UserId == userId)
+                .Select(x => x.JobId)
+                .ToListAsync()).ToHashSet();
+        }
+
+        public async Task SaveJobForUserAsync(int userId, int jobId)
+        {
+            var exists = await _context.UserSavedJobs
+                .AnyAsync(x => x.UserId == userId && x.JobId == jobId);
+            if (!exists)
+            {
+                _context.UserSavedJobs.Add(new UserSavedJob { UserId = userId, JobId = jobId });
+                await _context.SaveChangesAsync();
+            }
+        }
+
+        public async Task UnsaveJobForUserAsync(int userId, int jobId)
+        {
+            var row = await _context.UserSavedJobs
+                .FirstOrDefaultAsync(x => x.UserId == userId && x.JobId == jobId);
+            if (row != null)
+            {
+                _context.UserSavedJobs.Remove(row);
+                await _context.SaveChangesAsync();
+            }
+        }
+
+        public async Task<List<Job>> GetJobsByIdsRawAsync(IEnumerable<int> ids)
+        {
+            var set = ids.Distinct().ToList();
+            if (set.Count == 0) return new List<Job>();
+            return await _context.Jobs
+                .AsNoTracking()
+                .Include(j => j.Company)
+                .Where(j => set.Contains(j.JobId))
+                .ToListAsync();
+        }
+
     }
 }

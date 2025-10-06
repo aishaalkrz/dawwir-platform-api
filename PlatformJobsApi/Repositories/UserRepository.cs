@@ -4,52 +4,37 @@ using PlatformJobsApi.DTOs.UserProfile;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 
-namespace PlatformJobsApi.Repositories;
-
 public class UserRepository : IUserRepository
 {
     private readonly PlatformJobsContext _context;
-
-    public UserRepository(PlatformJobsContext context)
-    {
-        _context = context;
-    }
+    public UserRepository(PlatformJobsContext context) => _context = context;
 
     public Task<User?> GetByIdAsync(int userId) =>
-           _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+        _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
 
     public Task<User?> GetByEmailAsync(string email) =>
         _context.Users.FirstOrDefaultAsync(u => u.Email == email);
-    
 
-    public async Task<bool> EmailExistsAsync(string email)
-    {
-        return await _context.Users.AnyAsync(u => u.Email == email);
-    }
+    public Task<bool> EmailExistsAsync(string email) =>
+        _context.Users.AnyAsync(u => u.Email == email);
 
-    public async Task<bool> NationalNumberExistsAsync(string nationalNumber)
-    {
-        return await _context.Users.AnyAsync(u => u.NationalNumber == nationalNumber);
-    }
+    public Task<bool> NationalNumberExistsAsync(string nationalNumber) =>
+        _context.Users.AnyAsync(u => u.NationalNumber == nationalNumber);
 
     public async Task AddAsync(User user)
     {
         using var tx = await _context.Database.BeginTransactionAsync();
 
-        _context.Users.Add(user);
-        await _context.SaveChangesAsync();
-
         if (user.UserProfile == null)
         {
             user.UserProfile = new UserProfile
             {
-                UserId = user.UserId,
                 EmploymentStatus = "Not Set",
                 CreatedAt = DateTime.UtcNow
             };
         }
 
-        _context.UserProfiles.Add(user.UserProfile);
+        _context.Users.Add(user);
         await _context.SaveChangesAsync();
 
         await tx.CommitAsync();
@@ -58,14 +43,14 @@ public class UserRepository : IUserRepository
     public async Task UpdateAsync(User user)
     {
         _context.Users.Update(user);
-        await _context.SaveChangesAsync(); 
+        await _context.SaveChangesAsync();
     }
-    // استرجاع بيانات الملف الشخصي للمستخدم مع المهارات واللغات
+
     public async Task<UserProfileDto?> GetUserProfileDtoAsync(int userId)
     {
         return await _context.Users
             .AsNoTracking()
-            .Where(u => u.UserId == userId)
+            .Where(u => u.UserId == userId) // && u.IsActive  // اختياري
             .Select(u => new UserProfileDto
             {
                 UserId = u.UserId,
@@ -98,4 +83,56 @@ public class UserRepository : IUserRepository
             .FirstOrDefaultAsync();
     }
 
+    public async Task AddAuditAsync(UsersAudit audit)
+    {
+        if (audit.OccurredAt == default)
+            audit.OccurredAt = DateTime.UtcNow;
+
+        _context.UsersAudits.Add(audit); // تأكد اسم الـ DbSet
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task<bool> DeactivateAsync(int userId, int? actorUserId = null, string? ip = null, string? sessionId = null)
+    {
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId)
+                   ?? throw new KeyNotFoundException("User not found.");
+
+        if (!user.IsActive) return false;
+
+        user.IsActive = false;
+        user.DeactivatedAt = DateTime.UtcNow;
+
+        await _context.SaveChangesAsync();
+
+        await AddAuditAsync(new UsersAudit
+        {
+            UserId = actorUserId ?? userId,
+            Action = actorUserId == null || actorUserId == userId
+                     ? "Deactivate Account (Self)"
+                     : $"Deactivate Account (By Admin) -> TargetUserId={userId}",
+            IpAddress = ip,
+            SessionId = sessionId,
+            OccurredAt = DateTime.UtcNow
+        });
+
+        return true;
+    }
+
+    public async Task HardDeleteAsync(int userId, int? actorUserId = null)
+    {
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId)
+                   ?? throw new KeyNotFoundException("User not found.");
+
+        _context.Users.Remove(user);
+        await _context.SaveChangesAsync();
+
+        await AddAuditAsync(new UsersAudit
+        {
+            UserId = actorUserId ?? userId,
+            Action = actorUserId == null || actorUserId == userId
+                     ? "Hard Delete Account (Self)"
+                     : $"Hard Delete Account (By Admin) -> TargetUserId={userId}",
+            OccurredAt = DateTime.UtcNow
+        });
+    }
 }

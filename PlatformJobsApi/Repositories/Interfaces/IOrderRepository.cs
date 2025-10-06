@@ -1,4 +1,5 @@
-﻿using PlatformJobsApi.Models;
+﻿using PlatformJobsApi.DTOs.Orders;
+using PlatformJobsApi.Models;
 
 namespace PlatformJobsApi.Repositories.Interfaces
 {
@@ -11,5 +12,21 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task<List<Order>> GetOrdersByApplicantIdAsync(int userId);
         Task<IEnumerable<Order>> GetOrdersByUserIdAsync(int userId);
         Task UpdateOrderStatusAsync(Order order);
+
+        Task<Order?> GetOrderWithDetailsByIdAsync(int orderId);
+
+        Task<bool> DeleteOrderAsync(int userId, int orderId);
+
+
+        Task<OrderDetailDto?> GetOrderDetailDtoByIdAsync(int orderId);
+
+        Task<List<OrderSummaryDto>> GetUserOrderSummariesAsync(int userId);
+
+
+        Task<bool> HasAppliedAsync(int userId, int jobId);
+        Task<Order?> GetByUserAndJobAsync(int userId, int jobId);
+        Task<List<int>> GetAppliedJobIdsAsync(int userId);
+
+        Task<Order> AddOrderUniqueAsync(int userId, int jobId, string? resumePath);
     }
 }

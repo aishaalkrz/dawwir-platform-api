@@ -12,8 +12,8 @@ using PlatformJobsApi.Data;
 namespace PlatformJobsApi.Migrations
 {
     [DbContext(typeof(PlatformJobsContext))]
-    [Migration("20250907194930_InitialCreate")]
-    partial class InitialCreate
+    [Migration("20251005120911_AddUniqueOrderIndex")]
+    partial class AddUniqueOrderIndex
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -436,7 +436,9 @@ namespace PlatformJobsApi.Migrations
 
                     b.HasIndex("JobId");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "JobId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Orders_User_Job");
 
                     b.ToTable("Orders");
                 });
@@ -747,6 +749,30 @@ namespace PlatformJobsApi.Migrations
                     b.ToTable("UserRoles");
                 });
 
+            modelBuilder.Entity("PlatformJobsApi.Models.UserSavedJob", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.Property<int>("JobId")
+                        .HasColumnType("int")
+                        .HasColumnName("job_id");
+
+                    b.Property<DateTime>("SavedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("saved_at")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.HasKey("UserId", "JobId")
+                        .HasName("PK_UserSavedJobs");
+
+                    b.HasIndex("JobId");
+
+                    b.ToTable("UserSavedJobs", (string)null);
+                });
+
             modelBuilder.Entity("PlatformJobsApi.Models.UserSkill", b =>
                 {
                     b.Property<int>("UserId")
@@ -1003,6 +1029,27 @@ namespace PlatformJobsApi.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("PlatformJobsApi.Models.UserSavedJob", b =>
+                {
+                    b.HasOne("PlatformJobsApi.Models.Job", "Job")
+                        .WithMany("SavedByUsers")
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_UserSavedJobs_Jobs");
+
+                    b.HasOne("PlatformJobsApi.Models.User", "User")
+                        .WithMany("SavedJobs")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_UserSavedJobs_Users");
+
+                    b.Navigation("Job");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("PlatformJobsApi.Models.UserSkill", b =>
                 {
                     b.HasOne("PlatformJobsApi.Models.Skill", "Skill")
@@ -1047,6 +1094,8 @@ namespace PlatformJobsApi.Migrations
                     b.Navigation("JobSkills");
 
                     b.Navigation("Orders");
+
+                    b.Navigation("SavedByUsers");
                 });
 
             modelBuilder.Entity("PlatformJobsApi.Models.Role", b =>
@@ -1072,6 +1121,8 @@ namespace PlatformJobsApi.Migrations
                     b.Navigation("Notifications");
 
                     b.Navigation("Orders");
+
+                    b.Navigation("SavedJobs");
 
                     b.Navigation("UserLanguages");
 

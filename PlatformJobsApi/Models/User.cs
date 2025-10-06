@@ -20,6 +20,9 @@ public partial class User
     public string NationalStatus { get; set; } = null!;
 
     public bool IsActive { get; set; }
+    public DateTime? DeactivatedAt { get; set; }
+    public string? DeactivateReason { get; set; }
+
 
     public virtual ICollection<CompanyReview> CompanyReviews { get; set; } = new List<CompanyReview>();
 
@@ -38,4 +41,6 @@ public partial class User
     public virtual ICollection<UserSkill> UserSkills { get; set; } = new List<UserSkill>();
 
     public virtual ICollection<UsersAudit> UsersAudits { get; set; } = new List<UsersAudit>();
+    public virtual ICollection<UserSavedJob> SavedJobs { get; set; } = new List<UserSavedJob>();
+
 }

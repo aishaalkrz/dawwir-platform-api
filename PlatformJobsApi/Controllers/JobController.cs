@@ -10,7 +10,7 @@ namespace PlatformJobsApi.Controllers
 {
     [ApiController]
     [Route("api/jobs")]
-    [Authorize] // افتراضيًا كل الأكشنات تتطلب توكن، ونستثني ما نريده بـ [AllowAnonymous]
+    [Authorize] // افتراضيًا محمي؛ سنسمح بالعام عبر [AllowAnonymous] حيث يلزم
     public class JobController : ControllerBase
     {
         private readonly IJobService _jobService;
@@ -20,6 +20,22 @@ namespace PlatformJobsApi.Controllers
             _jobService = jobService;
         }
 
+        // ===== Helpers =====
+        private int? GetCurrentUserId()
+        {
+            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            return int.TryParse(userIdStr, out var id) ? id : (int?)null;
+        }
+
+        private async Task<HashSet<int>> GetSavedIdsForCurrentUserOrEmpty()
+        {
+            var uid = GetCurrentUserId();
+            return uid is null
+                ? new HashSet<int>()
+                : await _jobService.GetSavedJobIdsForUserAsync(uid.Value);
+        }
+
+        // ===== Create =====
         [HttpPost("{companyId}")]
         public async Task<IActionResult> CreateJob(int companyId, [FromBody] CreateJobRequestDto dto)
         {
@@ -28,19 +44,18 @@ namespace PlatformJobsApi.Controllers
                 if (!ModelState.IsValid)
                     return BadRequest(ApiResponse<string>.Fail("Invalid payload."));
 
-                var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-                if (string.IsNullOrWhiteSpace(userIdStr))
+                var uid = GetCurrentUserId();
+                if (uid is null)
                     return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
-                int userId = int.Parse(userIdStr);
 
-                var result = await _jobService.CreateJobAsync(userId, companyId, dto);
+                var result = await _jobService.CreateJobAsync(uid.Value, companyId, dto);
                 return Ok(ApiResponse<JobDetailDto>.Ok(result));
             }
             catch (UnauthorizedAccessException ex)
             {
                 return Unauthorized(ApiResponse<string>.Fail(ex.Message));
             }
-            catch (ArgumentException ex) // <— مهم
+            catch (ArgumentException ex)
             {
                 return BadRequest(ApiResponse<string>.Fail(ex.Message));
             }
@@ -50,17 +65,20 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
+        // ===== Company Jobs (paged) =====
         [HttpGet("~/api/companies/{companyId}/jobs")]
         [AllowAnonymous]
         public async Task<IActionResult> GetCompanyJobs(int companyId, [FromQuery] JobQuery q)
         {
             var result = await _jobService.GetCompanyJobsAsync(companyId, q);
+
+            var savedIds = await GetSavedIdsForCurrentUserOrEmpty();
+            foreach (var it in result.Items) it.IsSaved = savedIds.Contains(it.JobId);
+
             return Ok(ApiResponse<PagedResult<JobSummaryDto>>.Ok(result));
         }
 
-
-
-        // عرض وظيفة محددة (عام)
+        // ===== Detail =====
         [HttpGet("{jobId}")]
         [AllowAnonymous]
         public async Task<IActionResult> GetJobById(int jobId)
@@ -69,30 +87,30 @@ namespace PlatformJobsApi.Controllers
             if (job == null)
                 return NotFound(ApiResponse<string>.Fail("Job not found."));
 
+            var savedIds = await GetSavedIdsForCurrentUserOrEmpty();
+            job.IsSaved = savedIds.Contains(jobId);
+
             return Ok(ApiResponse<JobDetailDto>.Ok(job));
         }
 
-        // تحديث وظيفة (مطلوب توكن)
+        // ===== Update =====
         [HttpPut("{jobId}")]
         public async Task<IActionResult> UpdateJob(int jobId, [FromBody] UpdateJobRequestDto dto)
         {
             if (!ModelState.IsValid)
                 return BadRequest(ApiResponse<string>.Fail("Invalid payload."));
-
             if (jobId != dto.JobId)
                 return BadRequest(ApiResponse<string>.Fail("Mismatched job ID."));
 
-            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrWhiteSpace(userIdStr))
+            var uid = GetCurrentUserId();
+            if (uid is null)
                 return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
-            int ownerUserId = int.Parse(userIdStr);
 
             try
             {
-                var result = await _jobService.UpdateJobAsync(jobId, ownerUserId, dto);
-                if (!result)
+                var ok = await _jobService.UpdateJobAsync(jobId, uid.Value, dto);
+                if (!ok)
                     return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
-
                 return Ok(ApiResponse<string>.Ok("Job updated successfully."));
             }
             catch (UnauthorizedAccessException ex)
@@ -101,21 +119,19 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
-        // حذف وظيفة (مطلوب توكن)
+        // ===== Delete =====
         [HttpDelete("{jobId}")]
         public async Task<IActionResult> DeleteJob(int jobId)
         {
-            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrWhiteSpace(userIdStr))
+            var uid = GetCurrentUserId();
+            if (uid is null)
                 return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
-            int ownerUserId = int.Parse(userIdStr);
 
             try
             {
-                var result = await _jobService.DeleteJobAsync(jobId, ownerUserId);
-                if (!result)
+                var ok = await _jobService.DeleteJobAsync(jobId, uid.Value);
+                if (!ok)
                     return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
-
                 return Ok(ApiResponse<string>.Ok("Job deleted successfully."));
             }
             catch (UnauthorizedAccessException ex)
@@ -124,21 +140,19 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
-        // تغيير حالة وظيفة (مطلوب توكن)
+        // ===== Update Status =====
         [HttpPatch("{jobId}/status")]
         public async Task<IActionResult> UpdateJobStatus(int jobId, [FromBody] UpdateJobStatusDto dto)
         {
-            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrWhiteSpace(userIdStr))
+            var uid = GetCurrentUserId();
+            if (uid is null)
                 return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
-            int ownerUserId = int.Parse(userIdStr);
 
             try
             {
-                var updated = await _jobService.UpdateJobStatusAsync(jobId, ownerUserId, dto);
-                if (!updated)
+                var ok = await _jobService.UpdateJobStatusAsync(jobId, uid.Value, dto);
+                if (!ok)
                     return NotFound(ApiResponse<string>.Fail("Job not found or not authorized."));
-
                 return Ok(ApiResponse<string>.Ok("Job status updated successfully."));
             }
             catch (UnauthorizedAccessException ex)
@@ -147,23 +161,80 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
+        // ===== Search =====
         [HttpGet("search")]
         [AllowAnonymous]
         public async Task<IActionResult> SearchJobs([FromQuery] JobSearchDto filter)
         {
             var jobs = await _jobService.SearchJobsAsync(filter);
+
+            var savedIds = await GetSavedIdsForCurrentUserOrEmpty();
+            foreach (var j in jobs) j.IsSaved = savedIds.Contains(j.JobId);
+
             return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
         }
 
- 
+        // ===== Latest =====
         [HttpGet("latest")]
         [AllowAnonymous]
         public async Task<IActionResult> GetLatestJobs([FromQuery] int count = 8)
         {
-            if (count <= 0 || count > 100) count = 20; 
+            if (count <= 0 || count > 100) count = 20;
+
             var jobs = await _jobService.GetLatestJobsAsync(count);
+
+            var savedIds = await GetSavedIdsForCurrentUserOrEmpty();
+            foreach (var j in jobs) j.IsSaved = savedIds.Contains(j.JobId);
+
             return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
         }
 
+        // ===== Save / Unsave (DB) =====
+        [HttpPost("{jobId}/save")]
+        public async Task<IActionResult> SaveJob(int jobId)
+        {
+            var uid = GetCurrentUserId();
+            if (uid is null)
+                return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
+
+            await _jobService.SaveJobForUserAsync(uid.Value, jobId);
+            return Ok(ApiResponse<string>.Ok("Saved"));
+        }
+
+        [HttpDelete("{jobId}/save")]
+        public async Task<IActionResult> UnsaveJob(int jobId)
+        {
+            var uid = GetCurrentUserId();
+            if (uid is null)
+                return Unauthorized(ApiResponse<string>.Fail("Invalid token: missing user id."));
+
+            await _jobService.UnsaveJobForUserAsync(uid.Value, jobId);
+            return Ok(ApiResponse<string>.Ok("Un-saved"));
+        }
+
+        // ===== My Saved (Jobs + Ids) =====
+        [HttpGet("~/api/users/me/saved-jobs")]
+        public async Task<IActionResult> GetMySavedJobs()
+        {
+            var uid = GetCurrentUserId();
+            if (uid is null)
+                return Unauthorized(ApiResponse<string>.Fail("Invalid token"));
+
+            var jobs = await _jobService.GetSavedJobsForUserAsync(uid.Value);
+            foreach (var j in jobs) j.IsSaved = true;
+
+            return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
+        }
+
+        [HttpGet("~/api/users/me/saved-ids")]
+        public async Task<IActionResult> GetMySavedIds()
+        {
+            var uid = GetCurrentUserId();
+            if (uid is null)
+                return Unauthorized(ApiResponse<string>.Fail("Invalid token"));
+
+            var ids = await _jobService.GetSavedJobIdsForUserAsync(uid.Value);
+            return Ok(ApiResponse<List<int>>.Ok(ids.ToList()));
+        }
     }
 }
