@@ -1,16 +1,28 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
+using PlatformJobsApi.DTOs.Orders;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services.Interfaces;
 
 namespace PlatformJobsApi.Services
 {
+    /// <summary>
+    /// خدمة إشعارات تعتمد على جدول Notifications.
+    /// تُنشئ إشعار للشركة عند تقديم الطلب،
+    /// وتُشعر المستخدم عند تغيير حالة طلبه (UnderReview/Interview/Rejected/Hired).
+    /// </summary>
     public class NotificationService : INotificationService
     {
         private readonly PlatformJobsContext _db;
         private readonly INotificationRepository _notifRepo;
         private readonly ICompanyUserRepository _companyUserRepo;
+
+        // الأدوار المستقبِلة لإشعار "وصل طلب جديد"
+        private static readonly HashSet<string> CompanyRecipientRoles = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Owner", "HR", "Recruiter"
+        };
 
         public NotificationService(
             PlatformJobsContext db,
@@ -23,63 +35,67 @@ namespace PlatformJobsApi.Services
         }
 
         /// <summary>
-        /// إشعار الشركة (HR/Owner) عند تقديم المستخدم على وظيفة.
+        /// إشعار الشركة عند تقديم المستخدم على وظيفة.
         /// </summary>
         public async Task NotifyJobAppliedAsync(Order order, int actorUserId)
         {
-            // نجيب عنوان الوظيفة ومعرّف الشركة
+            // معلومات الوظيفة (العنوان + الشركة)
             var job = await _db.Jobs
                 .Where(j => j.JobId == order.JobId)
                 .Select(j => new { j.JobId, j.Title, j.CompanyId })
-                .FirstAsync();
+                .FirstOrDefaultAsync();
 
-            // نجيب اسم المتقدّم لرسالة ألطف (fallback لو الاسم غير موجود)
+            if (job is null) return; // لو الوظيفة محذوفة
+
+            // اسم المتقدم (ودّي)
             var applicantName = await _db.Users
                 .Where(u => u.UserId == order.UserId)
                 .Select(u => u.FullName)
                 .FirstOrDefaultAsync() ?? $"User #{order.UserId}";
 
-            // كل أعضاء الشركة بدور HR أو Owner
-            var recipientUserIds = await _companyUserRepo
+            // مستلمي الشركة (أدوار محددة)
+            var recipients = await _companyUserRepo
                 .QueryCompanyUsers(job.CompanyId)
-                .Where(cu => cu.Role.RoleName == "HR" || cu.Role.RoleName == "Owner")
+                .Where(cu => CompanyRecipientRoles.Contains(cu.Role.RoleName))
                 .Select(cu => cu.UserId)
+                .Distinct()
                 .ToListAsync();
 
-            if (recipientUserIds.Count == 0) return;
+            if (recipients.Count == 0) return;
 
-            var message = $"{applicantName} applied for \"{job.Title}\"";
+            var message = $"{applicantName} applied for \"{job.Title}\" (Order #{order.OrderId}).";
 
-            foreach (var uid in recipientUserIds)
+            var now = DateTime.UtcNow;
+            var rows = recipients.Select(uid => new Notification
             {
-                await _notifRepo.AddAsync(new Notification
-                {
-                    UserId = uid,                      // المستلم: HR/Owner
-                    NotificationType = "JobApplied",
-                    Message = message,
-                    IsRead = false,
-                    SentAt = DateTime.UtcNow
-                });
-            }
+                UserId = uid,                       // المستلم: مستخدم من فريق الشركة
+                NotificationType = NotificationTypes.JobApplied,
+                Message = message,
+                IsRead = false,
+                SentAt = now
+            });
+
+            await _notifRepo.AddRangeAsync(rows);
         }
 
         /// <summary>
-        /// إشعار المتقدّم عند تغيير حالة طلبه (Accepted/Rejected).
+        /// إشعار المتقدّم بتغيير حالة طلبه. لو الحالة "Interview" ونملك موعدًا، تُضاف تفاصيل الموعد للرسالة.
         /// </summary>
         public async Task NotifyApplicationStatusChangedAsync(Order order, string newStatus, int actorUserId)
         {
+            // عنوان الوظيفة (ودّي)
             var jobTitle = await _db.Jobs
                 .Where(j => j.JobId == order.JobId)
                 .Select(j => j.Title)
                 .FirstOrDefaultAsync() ?? $"Job #{order.JobId}";
 
-            var msg = $"Your application for \"{jobTitle}\" has been {newStatus.ToLower()}";
+            string message = BuildApplicantMessage(jobTitle, newStatus, order.InterviewAt);
 
             await _notifRepo.AddAsync(new Notification
             {
-                UserId = order.UserId,               // المستلم: المتقدّم
-                NotificationType = $"Application{newStatus}", // ApplicationAccepted/Rejected
-                Message = msg,
+                UserId = order.UserId,                  // المستلم: المتقدّم
+                NotificationType = ChooseType(newStatus),
+                Message = message,
                 IsRead = false,
                 SentAt = DateTime.UtcNow
             });
@@ -90,5 +106,34 @@ namespace PlatformJobsApi.Services
 
         public Task MarkAsReadAsync(int notificationId)
             => _notifRepo.MarkAsReadAsync(notificationId);
+
+        // ===== Helpers =====
+        private static string ChooseType(string status) =>
+            status switch
+            {
+                OrderStatuses.Interview => NotificationTypes.InterviewScheduled,
+                _ => NotificationTypes.OrderStatusChanged
+            };
+
+        private static string BuildApplicantMessage(string jobTitle, string status, DateTimeOffset? interviewAt)
+        {
+            return status switch
+            {
+                OrderStatuses.UnderReview =>
+                    $"Your application for \"{jobTitle}\" is now under review.",
+                OrderStatuses.Interview when interviewAt.HasValue =>
+                    $"Interview scheduled for \"{jobTitle}\" on {interviewAt.Value:yyyy-MM-dd HH:mm}.",
+                OrderStatuses.Interview =>
+                    $"Your application for \"{jobTitle}\" moved to interview stage.",
+                OrderStatuses.Rejected =>
+                    $"We are sorry. Your application for \"{jobTitle}\" was rejected.",
+                OrderStatuses.Hired =>
+                    $"Congratulations! You have been hired for \"{jobTitle}\".",
+                OrderStatuses.Submitted =>
+                    $"Your application for \"{jobTitle}\" has been submitted.",
+                _ =>
+                    $"Your application for \"{jobTitle}\" status changed to {status}."
+            };
+        }
     }
 }

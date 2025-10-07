@@ -1,6 +1,6 @@
-﻿using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PlatformJobsApi.Models;
 using PlatformJobsApi.Services.Interfaces;
 
 namespace PlatformJobsApi.Controllers
@@ -10,42 +10,67 @@ namespace PlatformJobsApi.Controllers
     [Authorize]
     public class NotificationsController : ControllerBase
     {
-        private readonly INotificationService _service;
-        public NotificationsController(INotificationService service) => _service = service;
+        private readonly INotificationService _notifications;
 
-        // helper لاستخراج userId من الـJWT
-        private int GetCurrentUserId()
+        public NotificationsController(INotificationService notifications)
         {
-            var uid = User.FindFirst("uid")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            return int.TryParse(uid, out var id) ? id : 0;
+            _notifications = notifications;
         }
 
-        // GET: api/notifications/me?onlyUnread=true
-        [HttpGet("me")]
-        public async Task<IActionResult> GetMyNotifications([FromQuery] bool onlyUnread = false)
-        {
-            var userId = GetCurrentUserId();
-            if (userId == 0) return Unauthorized();
+        // استخراج userId من الـ JWT
+        private int CurrentUserId =>
+            int.TryParse(User.FindFirst("sub")?.Value ?? User.FindFirst("user_id")?.Value, out var id) ? id : 0;
 
-            var list = await _service.GetUserNotificationsAsync(userId, onlyUnread);
-            return Ok(list);
+        // ================== عرض الإشعارات ==================
+
+        /// <summary>
+        /// جلب جميع الإشعارات الخاصة بالمستخدم الحالي.
+        /// يمكن تمرير ?onlyUnread=true لجلب الغير مقروءة فقط.
+        /// </summary>
+        [HttpGet]
+        public async Task<ActionResult<List<Notification>>> GetMyNotifications([FromQuery] bool onlyUnread = false)
+        {
+            if (CurrentUserId == 0) return Unauthorized();
+            var result = await _notifications.GetUserNotificationsAsync(CurrentUserId, onlyUnread);
+            return Ok(result.OrderByDescending(n => n.SentAt));
         }
 
-        // (تبقي على القديمة لو حاب تستخدمها للأدمن)
-        // GET: api/notifications/42?onlyUnread=true
-        [HttpGet("{userId:int}")]
-        [Authorize(Roles = "Admin")] // اختياري: قصر استخدامها على الأدمن فقط
-        public async Task<IActionResult> GetUserNotifications(int userId, [FromQuery] bool onlyUnread = false)
+        /// <summary>
+        /// جلب إشعار محدّد بالتعرّف عليه (مثلاً عند الضغط عليه من الواجهة).
+        /// </summary>
+        [HttpGet("{notificationId:int}")]
+        public async Task<ActionResult<Notification>> GetById(int notificationId)
         {
-            var list = await _service.GetUserNotificationsAsync(userId, onlyUnread);
-            return Ok(list);
+            if (CurrentUserId == 0) return Unauthorized();
+            var notifs = await _notifications.GetUserNotificationsAsync(CurrentUserId);
+            var notif = notifs.FirstOrDefault(n => n.NotificationId == notificationId);
+            if (notif == null) return NotFound();
+            return Ok(notif);
         }
 
-        // PUT: api/notifications/{id}/read
-        [HttpPut("{id:int}/read")]
-        public async Task<IActionResult> MarkAsRead(int id)
+        // ================== تحديث حالة القراءة ==================
+
+        /// <summary>
+        /// تعيين إشعار كمقروء.
+        /// </summary>
+        [HttpPut("{notificationId:int}/read")]
+        public async Task<IActionResult> MarkAsRead(int notificationId)
         {
-            await _service.MarkAsReadAsync(id);
+            if (CurrentUserId == 0) return Unauthorized();
+            await _notifications.MarkAsReadAsync(notificationId);
+            return NoContent();
+        }
+
+        /// <summary>
+        /// تعيين كل الإشعارات كمقروءة دفعة واحدة.
+        /// </summary>
+        [HttpPut("mark-all-read")]
+        public async Task<IActionResult> MarkAllAsRead()
+        {
+            if (CurrentUserId == 0) return Unauthorized();
+            var all = await _notifications.GetUserNotificationsAsync(CurrentUserId, onlyUnread: true);
+            foreach (var n in all)
+                await _notifications.MarkAsReadAsync(n.NotificationId);
             return NoContent();
         }
     }

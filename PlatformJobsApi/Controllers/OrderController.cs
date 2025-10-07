@@ -1,183 +1,115 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Orders;
 using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Services.Interfaces;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 
 namespace PlatformJobsApi.Controllers
 {
     [ApiController]
-    [Route("api/order")] // أبقيته مفردًا كما كتبتِ
-    [Authorize]
-    public class OrderController : ControllerBase
+    [Route("api/[controller]")]
+    public class OrdersController : ControllerBase
     {
-        private readonly IOrderService _orderService;
-        private readonly IWebHostEnvironment _env;
+        private readonly IOrderService _orders;
 
-        public OrderController(IOrderService orderService, IWebHostEnvironment env)
+        public OrdersController(IOrderService orders)
         {
-            _orderService = orderService;
-            _env = env;
+            _orders = orders;
         }
 
-        // ===================== Submit (رفع سيرة/مسار جاهز) =====================
+        // helper: استخراج userId من التوكن
+        private int CurrentUserId => User.GetUserId() ?? 0;
+        // ================= مستخدم (باحث عن عمل) =================
+
         [HttpPost]
-        [RequestSizeLimit(20_000_000)]
-        [Consumes("multipart/form-data")]
-        public async Task<IActionResult> SubmitOrder([FromForm] CreateOrderFormDto form)
+        [Authorize]
+        public async Task<ActionResult<OrderDetailDto>> Submit([FromBody] CreateOrderRequestDto dto)
         {
-            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrWhiteSpace(userIdStr) || !int.TryParse(userIdStr, out var userId))
-                return Unauthorized(ApiResponse<string>.Fail("Invalid or missing user id in token."));
-
-            if (form.JobId <= 0)
-                return BadRequest(ApiResponse<string>.Fail("JobId is required."));
-
-            // اختيارياً: حفظ الملف إن وُجد
-            string? resumePath = null;
-            if (form.Resume is not null && form.Resume.Length > 0)
-            {
-                var allowedExt = new[] { ".pdf", ".doc", ".docx" };
-                var ext = Path.GetExtension(form.Resume.FileName).ToLowerInvariant();
-                if (!allowedExt.Contains(ext))
-                    return BadRequest(ApiResponse<string>.Fail("Unsupported resume file type. Allowed: .pdf, .doc, .docx"));
-
-                var root = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-                var uploadsRoot = Path.Combine(root, "uploads", "resumes");
-                Directory.CreateDirectory(uploadsRoot);
-
-                var fileName = $"{Guid.NewGuid():N}{ext}";
-                var fullPath = Path.Combine(uploadsRoot, fileName);
-                await using (var stream = System.IO.File.Create(fullPath))
-                    await form.Resume.CopyToAsync(stream);
-
-                var relative = Path.Combine("uploads", "resumes", fileName).Replace("\\", "/");
-                resumePath = "/" + relative;
-            }
-            else if (!string.IsNullOrWhiteSpace(form.ResumePath))
-            {
-                // لو عندك مسار محفوظ مسبقًا في البروفايل
-                resumePath = form.ResumePath;
-            }
-
-            var dto = new CreateOrderRequestDto
-            {
-                JobId = form.JobId,
-                ResumePath = resumePath,
-                CoverLetter = form.CoverLetter
-            };
-
-            try
-            {
-                var result = await _orderService.SubmitOrderAsync(userId, dto);
-                return Ok(ApiResponse<OrderDetailDto>.Ok(result));
-            }
-            catch (InvalidOperationException ex) when (ex.Message == "ALREADY_APPLIED")
-            {
-                // 409: تعارض (مستخدم حاول يقدّم مرّة ثانية)
-                return Conflict(ApiResponse<string>.Fail("You already applied to this job."));
-            }
+            if (CurrentUserId == 0) return Unauthorized();
+            var detail = await _orders.SubmitOrderAsync(CurrentUserId, dto);
+            return CreatedAtAction(nameof(GetDetail), new { orderId = detail.OrderId }, detail);
         }
-
-        // ===================== استعلامات =====================
 
         [HttpGet("{orderId:int}")]
-        public async Task<IActionResult> GetOrderById(int orderId)
+        [Authorize]
+        public Task<OrderDetailDto?> GetDetail(int orderId) =>
+            _orders.GetOrderDetailAsync(orderId);
+
+        [HttpGet("me/summaries")]
+        [Authorize]
+        public Task<List<OrderSummaryDto>> GetMySummaries() =>
+            _orders.GetUserSummariesAsync(CurrentUserId);
+
+        [HttpGet("me/stats")]
+        [Authorize]
+        public Task<UserOrderStatsDto> GetMyStats() =>
+            _orders.GetUserStatsAsync(CurrentUserId);
+
+        [HttpDelete("me/{orderId:int}")]
+        [Authorize]
+        public async Task<IActionResult> DeleteOwn(int orderId)
         {
-            var data = await _orderService.GetOrderByIdAsync(orderId);
-            if (data == null) return NotFound(ApiResponse<string>.Fail("Order not found."));
-            return Ok(ApiResponse<OrderDetailDto>.Ok(data));
+            var ok = await _orders.DeleteOwnOrderAsync(CurrentUserId, orderId);
+            return ok ? NoContent() : NotFound();
         }
 
-        [HttpGet("job/{jobId:int}")]
-        [AllowAnonymous] // غيّريها لو حابة
-        public async Task<IActionResult> GetOrdersByJobId(int jobId)
+        // ================= الشركة (مسؤولو الشركة) =================
+
+        [HttpGet("company/{companyId:int}/summaries")]
+        [Authorize]
+        public Task<List<OrderSummaryDto>> GetCompanySummaries(int companyId, [FromQuery] string? status = null) =>
+            _orders.GetCompanySummariesAsync(companyId, status);
+
+        [HttpGet("company/{companyId:int}/stats")]
+        [Authorize]
+        public Task<CompanyOrderStatsDto> GetCompanyStats(int companyId) =>
+            _orders.GetCompanyStatsAsync(companyId);
+
+        [HttpPut("company/{companyId:int}/orders/{orderId:int}/under-review")]
+        [Authorize]
+        public async Task<IActionResult> SetUnderReview(int companyId, int orderId, [FromBody] UpdateNoteDto? body)
         {
-            var list = await _orderService.GetOrdersByJobIdAsync(jobId);
-            return Ok(ApiResponse<List<OrderSummaryDto>>.Ok(list));
+            if (CurrentUserId == 0) return Unauthorized();
+            var ok = await _orders.SetUnderReviewAsync(companyId, orderId, CurrentUserId, body?.Note);
+            return ok ? NoContent() : NotFound();
         }
 
-        [HttpGet("company/{companyId:int}")]
-        public async Task<IActionResult> GetOrdersByCompanyId(int companyId)
+        [HttpPut("company/{companyId:int}/orders/{orderId:int}/schedule-interview")]
+        [Authorize]
+        public async Task<IActionResult> ScheduleInterview(int companyId, int orderId, [FromBody] ScheduleInterviewDto body)
         {
-            var list = await _orderService.GetOrdersByCompanyIdAsync(companyId);
-            return Ok(ApiResponse<List<OrderSummaryDto>>.Ok(list));
+            if (CurrentUserId == 0) return Unauthorized();
+            var ok = await _orders.ScheduleInterviewAsync(companyId, orderId, CurrentUserId, body.InterviewAt, body.Note);
+            return ok ? NoContent() : NotFound();
         }
 
-        // طلبات المستخدم الحالي
-        [HttpGet("user/me")]
-        public async Task<IActionResult> GetMyOrders()
+        [HttpPut("company/{companyId:int}/orders/{orderId:int}/hire")]
+        [Authorize]
+        public async Task<IActionResult> MarkHired(int companyId, int orderId, [FromBody] MarkHiredDto body)
         {
-            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrWhiteSpace(userIdStr) || !int.TryParse(userIdStr, out var userId))
-                return Unauthorized(ApiResponse<string>.Fail("Invalid or missing user id in token."));
-
-            var list = await _orderService.GetOrdersByUserIdAsync(userId);
-            return Ok(ApiResponse<IEnumerable<OrderSummaryDto>>.Ok(list));
+            if (CurrentUserId == 0) return Unauthorized();
+            var ok = await _orders.MarkHiredAsync(companyId, orderId, CurrentUserId, body.HiredForJobId, body.Note);
+            return ok ? NoContent() : NotFound();
         }
 
-        // ✅ جديد: هل المستخدم الحالي قدّم على وظيفة معيّنة؟
-        [HttpGet("job/{jobId:int}/has-applied")]
-        public async Task<IActionResult> HasAppliedToJob(int jobId)
+        [HttpPut("company/{companyId:int}/orders/{orderId:int}/reject")]
+        [Authorize]
+        public async Task<IActionResult> MarkRejected(int companyId, int orderId, [FromBody] UpdateNoteDto? body)
         {
-            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrWhiteSpace(userIdStr) || !int.TryParse(userIdStr, out var userId))
-                return Unauthorized(ApiResponse<string>.Fail("Invalid or missing user id in token."));
-
-            var has = await _orderService.HasAppliedAsync(userId, jobId);
-            return Ok(ApiResponse<bool>.Ok(has));
+            if (CurrentUserId == 0) return Unauthorized();
+            var ok = await _orders.MarkRejectedAsync(companyId, orderId, CurrentUserId, body?.Note);
+            return ok ? NoContent() : NotFound();
         }
 
-        // ✅ جديد: جميع الوظائف التي قدّم لها المستخدم الحالي (لتعطيل أزرار "تقديم")
-        [HttpGet("user/me/applied-ids")]
-        public async Task<IActionResult> GetMyAppliedJobIds()
+        [HttpPut("company/{companyId:int}/orders/{orderId:int}/note")]
+        [Authorize]
+        public async Task<IActionResult> UpdateNote(int companyId, int orderId, [FromBody] UpdateNoteDto body)
         {
-            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrWhiteSpace(userIdStr) || !int.TryParse(userIdStr, out var userId))
-                return Unauthorized(ApiResponse<string>.Fail("Invalid or missing user id in token."));
-
-            var ids = await _orderService.GetAppliedJobIdsAsync(userId);
-            return Ok(ApiResponse<List<int>>.Ok(ids));
+            var ok = await _orders.UpdateNoteAsync(companyId, orderId, body.Note);
+            return ok ? NoContent() : NotFound();
         }
-
-        // ===================== تحديث/سحب =====================
-
-        [HttpPut("{orderId:int}/status")]
-        public async Task<IActionResult> UpdateOrderStatus(int orderId, [FromBody] UpdateOrderStatusRequestDto dto)
-        {
-            var ok = await _orderService.UpdateOrderStatusAsync(orderId, dto);
-            if (!ok) return NotFound(ApiResponse<string>.Fail("Order not found."));
-            return Ok(ApiResponse<string>.Ok("Status updated."));
-        }
-        [HttpDelete("{orderId:int}")]
-        public async Task<IActionResult> WithdrawOrder(int orderId)
-        {
-            var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrWhiteSpace(userIdStr) || !int.TryParse(userIdStr, out var userId))
-                return Unauthorized();
-
-            // 1) موجود؟
-            var dto = await _orderService.GetOrderByIdAsync(orderId);
-            if (dto == null)
-                return NotFound(); // 404: الطلب غير موجود
-
-            // 2) ملكية؟
-            if (dto.UserId != userId)
-                return Forbid();   // 403: ليس لك حق حذف هذا الطلب
-
-            // 3) منطق منع الحذف (اختياري): لا تحذف طلب تم التوظيف عليه
-            if (string.Equals(dto.OrderStatus, "Hired", StringComparison.OrdinalIgnoreCase))
-                return Conflict(new { message = "لا يمكن إلغاء طلب بعد إتمام التوظيف." }); // 409
-
-            // 4) احذف
-            var success = await _orderService.WithdrawOrderAsync(userId, orderId); // ← هذا يحذف في المستودع
-            if (!success) return NotFound(); // احتياط
-
-            return NoContent(); // 204
-        }
-
-
     }
+
 }

@@ -1,25 +1,45 @@
 ﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Linq;
 
 namespace PlatformJobsApi.Helpers
 {
-    public static class ClaimsExtensions
+    public static class ClaimsPrincipalExtensions
     {
         /// <summary>
-        /// يرجّع رقم المستخدم من التوكن إن وجد (NameIdentifier أو nameid أو sub).
+        /// يرجّع رقم المستخدم من التوكن إن وجد (يدعم nameid / NameIdentifier / sub / user_id وأيضًا الـ URI القديم).
         /// </summary>
         public static int? GetUserId(this ClaimsPrincipal user)
         {
-            if (user == null) return null;
+            if (user?.Identity?.IsAuthenticated != true) return null;
 
-            // جرّب عدّة مفاتيح شائعة
-            var idStr =
-                user.FindFirstValue(ClaimTypes.NameIdentifier) ?? // default اللي نولّدها في JwtService
-                user.FindFirst("nameid")?.Value ??                 // بعض الأنظمة تضعها نصياً
-                user.FindFirstValue(JwtRegisteredClaimNames.Sub) ??// sub
-                user.FindFirst("sub")?.Value;
+            var candidates = new string?[]
+            {
+                // الأكثر شيوعًا
+                user.FindFirstValue(ClaimTypes.NameIdentifier),                  // = nameid
+                user.FindFirstValue(JwtRegisteredClaimNames.Sub),                // = sub
 
-            return int.TryParse(idStr, out var id) ? id : (int?)null;
+                // مفاتيح نصية محتملة
+                user.FindFirstValue("nameid"),
+                user.FindFirstValue("sub"),
+                user.FindFirstValue("user_id"),
+
+                // الـ URI القديم لـ NameIdentifier
+                user.FindFirst("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")?.Value
+            };
+
+            foreach (var raw in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(raw) && int.TryParse(raw, out var id))
+                    return id;
+            }
+            return null;
         }
+
+        /// <summary>
+        /// يجلب كل الأدوار كما هي مخزّنة في ClaimTypes.Role (مثال: system:Admin أو company:5:Owner).
+        /// </summary>
+        public static IEnumerable<string> GetRoles(this ClaimsPrincipal user) =>
+            user?.FindAll(ClaimTypes.Role).Select(c => c.Value) ?? Enumerable.Empty<string>();
     }
 }
