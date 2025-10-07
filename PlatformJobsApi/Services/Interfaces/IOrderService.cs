@@ -14,6 +14,12 @@ public interface IOrderService
     Task<bool> MarkRejectedAsync(int companyId, int orderId, string? note = null);
     Task<bool> UpdateNoteAsync(int companyId, int orderId, string? note);
 
+        Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto);
+        Task<List<OrderSummaryDto>> GetOrdersByJobIdAsync(int jobId);
+        Task<List<OrderSummaryDto>> GetOrdersByCompanyIdAsync(int companyId);
+        Task<List<OrderSummaryDto>> GetOrdersByUserIdAsync(int userId);
+        Task<bool> UpdateOrderStatusAsync(int orderId, UpdateOrderStatusRequestDto dto, int actorUserId);
+
     Task<bool> DeleteOwnOrderAsync(int userId, int orderId);
 
     Task<UserOrderStatsDto> GetUserStatsAsync(int userId);

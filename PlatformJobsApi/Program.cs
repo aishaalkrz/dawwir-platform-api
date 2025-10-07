@@ -12,6 +12,10 @@ using PlatformJobsApi.Services.Auth.Interfaces;
 using PlatformJobsApi.Services.Interfaces;
 using System.Security.Claims;
 using System.Text;
+using PlatformJobsApi.Repositories;
+using PlatformJobsApi.Repositories.Interfaces;
+using PlatformJobsApi.Services;
+using PlatformJobsApi.Services.Interfaces;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -118,6 +122,9 @@ builder.Services.AddScoped<ISkillRepository, SkillRepository>();
 builder.Services.AddScoped<IJobCategoryRepository, JobCategoryRepository>();
 builder.Services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
 builder.Services.AddScoped<IRoleRepository, RoleRepository>();
+
+builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
 
 
 

@@ -1,16 +1,36 @@
-﻿using Microsoft.EntityFrameworkCore;
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using PlatformJobsApi.DTOs.Orders;
+using PlatformJobsApi.Models;
+using PlatformJobsApi.Repositories.Interfaces;
+using PlatformJobsApi.Services.Interfaces;
+
+namespace PlatformJobsApi.Services
+using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Orders;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 
 public class OrderService : IOrderService
+
 {
     private readonly IOrderRepository _orderRepo;
     private readonly PlatformJobsContext _db;
 
     public OrderService(IOrderRepository orderRepo, PlatformJobsContext db)
     {
+        private readonly IOrderRepository _orderRepo;
+        private readonly INotificationService _notificationService;
+
+        public OrderService(IOrderRepository orderRepo, INotificationService notificationService)
+        {
+            _orderRepo = orderRepo;
+            _notificationService = notificationService;
+        }
+
         _orderRepo = orderRepo;
         _db = db;
     }
@@ -44,6 +64,55 @@ public class OrderService : IOrderService
     public Task<OrderDetailDto?> GetOrderDetailAsync(int orderId) =>
         _orderRepo.GetOrderDetailDtoByIdAsync(orderId);
 
+            // إشعار الشركة (HR/Owner) أن المستخدم قدّم على الوظيفة
+            await _notificationService.NotifyJobAppliedAsync(order, userId);
+
+            return new OrderDetailDto
+            {
+                OrderId = order.OrderId,
+                JobId = order.JobId,
+                UserId = order.UserId,
+                ResumePath = order.ResumePath,
+                SubmittedAt = order.SubmittedAt,
+                OrderStatus = order.OrderStatus
+            };
+        }
+
+        public async Task<List<OrderSummaryDto>> GetOrdersByJobIdAsync(int jobId)
+        {
+            //منطق جلب الطلبات لوظيفة
+            var orders = await _orderRepo.GetOrdersByJobIdAsync(jobId);
+            return orders.Select(order => new OrderSummaryDto
+            {
+                OrderId = order.OrderId,
+                JobId = order.JobId,
+                UserId = order.UserId,
+                ResumePath = order.ResumePath,
+                SubmittedAt = order.SubmittedAt,
+                OrderStatus = order.OrderStatus
+            }).ToList();
+        }
+
+        public async Task<List<OrderSummaryDto>> GetOrdersByCompanyIdAsync(int companyId)
+        {
+            //منطق جلب الطلبات لشركة
+            var orders = await _orderRepo.GetOrdersByCompanyIdAsync(companyId);
+            return orders.Select(order => new OrderSummaryDto
+            {
+                OrderId = order.OrderId,
+                JobId = order.JobId,
+                UserId = order.UserId,
+                ResumePath = order.ResumePath,
+                SubmittedAt = order.SubmittedAt,
+                OrderStatus = order.OrderStatus
+            }).ToList();
+        }
+
+        public async Task<List<OrderSummaryDto>> GetOrdersByUserIdAsync(int userId)
+        {
+            //منطق جلب الطلبات لمستخدم
+            var orders = await _orderRepo.GetOrdersByUserIdAsync(userId);
+            return orders.Select(order => new OrderSummaryDto
     public Task<List<OrderSummaryDto>> GetUserSummariesAsync(int userId) =>
         _orderRepo.GetUserOrderSummariesAsync(userId);
 
@@ -154,6 +223,24 @@ public class OrderService : IOrderService
         return new UserOrderStatsDto(total, submitted, under, interview, rejected, hired);
     }
 
+        // ← التوقيع الجديد مع actorUserId
+        public async Task<bool> UpdateOrderStatusAsync(int orderId, UpdateOrderStatusRequestDto dto, int actorUserId)
+        {
+            //منطق تحديث حالة
+            var order = await _orderRepo.GetOrderByIdAsync(orderId);
+            if (order == null) return false;
+
+            order.OrderStatus = dto.OrderStatus;
+            await _orderRepo.UpdateOrderStatusAsync(order);
+
+            // إشعار المتقدّم عند القبول/الرفض
+            if (dto.OrderStatus.Equals("Accepted", StringComparison.OrdinalIgnoreCase) ||
+                dto.OrderStatus.Equals("Rejected", StringComparison.OrdinalIgnoreCase))
+            {
+                await _notificationService.NotifyApplicationStatusChangedAsync(order, dto.OrderStatus, actorUserId);
+            }
+
+            return true;
     public async Task<CompanyOrderStatsDto> GetCompanyStatsAsync(int companyId)
     {
         var q = await _db.Orders.AsNoTracking()
@@ -178,6 +265,7 @@ public class OrderService : IOrderService
         }
         return new CompanyOrderStatsDto(total, submitted, under, interview, rejected, hired);
     }
+
 
     // ===== Helpers =====
     private Task<Order?> LoadOwnedOrderAsync(int companyId, int orderId) =>
