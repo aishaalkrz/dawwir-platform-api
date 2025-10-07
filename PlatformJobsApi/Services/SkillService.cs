@@ -33,6 +33,7 @@ namespace PlatformJobsApi.Services
                 .ToListAsync();
         }
 
+
         public async Task<List<SkillDto>> EnsureAsync(IEnumerable<string> names)
         {
             // 1) تنظيف وإزالة التكرارات (غير حسّاس لحالة الأحرف)

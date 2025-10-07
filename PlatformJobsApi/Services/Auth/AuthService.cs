@@ -13,14 +13,21 @@ using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services.Auth.Interfaces;
 
-// خيارات صلاحية التوكن
 namespace PlatformJobsApi.Options
 {
+    // خيارات توكن إعادة التعيين
     public class PasswordResetOptions
     {
-        public int TokenTTLMinutes { get; set; } = 15; // مدة صلاحية التوكن بالدقائق
+        public int TokenTTLMinutes { get; set; } = 15;
         public string FrontendBaseUrl { get; set; } = "http://localhost:4200";
     }
+}
+
+// استثناء مخصص لرموز أخطاء قابلة للاستهلاك من الواجهة
+public class AuthException : Exception
+{
+    public string Code { get; }
+    public AuthException(string code, string message) : base(message) => Code = code;
 }
 
 public class AuthService : IAuthService
@@ -65,6 +72,7 @@ public class AuthService : IAuthService
         }
         catch { throw new Exception("Invalid email format."); }
 
+        // مثال: تقييد Gmail فقط (ابقه/أزله حسب حاجتك)
         if (!request.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase))
             throw new Exception("Email must be a Gmail address.");
 
@@ -104,7 +112,7 @@ public class AuthService : IAuthService
         return true;
     }
 
-    // ------------------- Register Company -------------------
+    // ------------------- Register Company + Owner -------------------
     public async Task<bool> RegisterCompanyWithOwnerAsync(RegisterCompanyRequest request)
     {
         try
@@ -179,16 +187,22 @@ public class AuthService : IAuthService
         return true;
     }
 
-    // ------------------- Login -------------------
+    // ------------------- Login (تحقق IsActive قبل إصدار التوكن) -------------------
     public async Task<LoginResponseDto> LoginAsync(LoginRequestDto request)
     {
+        // لا يوجد HasQueryFilter، لذا GetByEmailAsync كافٍ هنا
         var user = await _userRepository.GetByEmailAsync(request.Email);
-        if (user == null || !user.IsActive)
+        // رسالة عامة لأسباب أمنية
+        if (user == null)
             throw new UnauthorizedAccessException("Invalid email or password.");
 
         var result = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
         if (result == PasswordVerificationResult.Failed)
             throw new UnauthorizedAccessException("Invalid email or password.");
+
+        // بعد نجاح كلمة المرور، امنع إصدار التوكن لو الحساب مُعطّل
+        if (!user.IsActive)
+            throw new AuthException("ACCOUNT_INACTIVE", "Your account is inactive. Reactivate to continue.");
 
         var response = new LoginResponseDto
         {
@@ -212,16 +226,14 @@ public class AuthService : IAuthService
         response.Roles.AddRange(companyRoles);
 
         response.Token = _jwtService.GenerateToken(user.UserId, user.Email, response.Roles);
-
         return response;
     }
 
-    // ------------------- Forgot Password (TokenHash + TTL) -------------------
+    // ------------------- Forgot Password (يرفض الحسابات المعطّلة) -------------------
     public async Task<bool> ForgotPasswordAsync(ForgotPasswordRequest request)
     {
         var email = (request.Email ?? string.Empty).Trim();
 
-        // تحقق صيغة الإيميل
         try
         {
             var addr = new MailAddress(email);
@@ -235,22 +247,22 @@ public class AuthService : IAuthService
 
         var user = await _userRepository.GetByEmailAsync(email);
         if (user == null) throw new Exception("Email not found.");
-        if (!user.IsActive) throw new Exception("User is inactive.");
+        if (!user.IsActive) throw new AuthException("ACCOUNT_INACTIVE", "User is inactive.");
 
-        // إبطال أي توكنات فعّالة سابقة لهذا المستخدم (مستحسن)
+        // إبطال أي توكنات فعّالة سابقة لهذا المستخدم (اختياري لكنه مستحسن)
         await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(user.UserId);
 
         // 1) أنشئ توكن URL-safe
         byte[] tokenBytes = RandomNumberGenerator.GetBytes(32); // 256-bit
         string token = WebEncoders.Base64UrlEncode(tokenBytes);
 
-        // 2) خزّن SHA-256 HEX في العمود Token (بدلاً من التوكن الخام)
+        // 2) خزّن SHA-256 HEX في DB بدلاً من التوكن الخام
         string tokenHash = ComputeSha256Hex(token);
 
         var resetToken = new PasswordResetToken
         {
             UserId = user.UserId,
-            Token = tokenHash, // نخزّن الهاش
+            Token = tokenHash,
             ExpiresAt = DateTime.UtcNow.AddMinutes(_prOptions.TokenTTLMinutes),
             IsUsed = false
         };
@@ -266,20 +278,16 @@ public class AuthService : IAuthService
 إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة.";
 
         await _emailService.SendEmailAsync(user.Email, subject, body);
-
         return true;
     }
 
-    // ------------------- Reset Password (TokenHash + TTL) -------------------
+    // ------------------- Reset Password -------------------
     public async Task<bool> ResetPasswordAsync(ResetPasswordRequest request)
     {
         if (!IsValidPassword(request.NewPassword))
             throw new Exception("Password must be strong (uppercase, lowercase, number, special character).");
 
-        // حوّل التوكن إلى SHA256 HEX
         string tokenHash = ComputeSha256Hex(request.Token);
-
-        // اجلب السجل بهاش التوكن (العمود Token يحتوي الهاش)
         var resetToken = await _passwordResetTokenRepository.GetByTokenAsync(tokenHash);
         if (resetToken == null) throw new Exception("Token invalid or expired.");
         if (resetToken.IsUsed || resetToken.ExpiresAt <= DateTime.UtcNow)
@@ -312,6 +320,84 @@ public class AuthService : IAuthService
     {
         using var sha = SHA256.Create();
         var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(input));
-        return Convert.ToHexString(bytes); // 64 chars, A-F
+        return Convert.ToHexString(bytes);
     }
+
+
+
+    public async Task<bool> DeactivateMyAccountAsync(int currentUserId, string? reason = null)
+    {
+        var user = await _userRepository.GetByIdAsync(currentUserId);
+        if (user == null) throw new Exception("User not found.");
+        if (!user.IsActive) return true; // already inactive
+
+        user.IsActive = false;
+        user.DeactivatedAt = DateTime.UtcNow;
+
+        await _userRepository.UpdateAsync(user);
+
+        // أبطل رموز إعادة التعيين الفعّالة إن وجدت
+        await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(currentUserId);
+
+        // سجل تدقيق (اختياري)
+        await _userRepository.AddAuditAsync(new UsersAudit
+        {
+            UserId = currentUserId,
+            Action = "Deactivate Account",
+            IpAddress = null,
+            SessionId = null,
+            OccurredAt = DateTime.UtcNow
+        });
+
+        return true;
+    }
+
+    public async Task<bool> ReactivateMyAccountAsync(int currentUserId)
+    {
+        var user = await _userRepository.GetByIdAsync(currentUserId);
+        if (user == null) throw new Exception("User not found.");
+        if (user.IsActive) return true;
+
+        user.IsActive = true;
+        user.DeactivatedAt = null;
+
+        await _userRepository.UpdateAsync(user);
+
+        await _userRepository.AddAuditAsync(new UsersAudit
+        {
+            UserId = currentUserId,
+            Action = "Reactivate Account",
+            OccurredAt = DateTime.UtcNow
+        });
+
+        return true;
+    }
+
+
+    public async Task<bool> DeleteMyAccountAsync(int currentUserId, string? reason = null)
+    {
+        var user = await _userRepository.GetByIdAsync(currentUserId);
+        if (user == null) return true;
+
+        var criticalCompanies = await _companyUserRepository.GetCompaniesWhereUserIsSoleOwnerAsync(currentUserId);
+        if (criticalCompanies.Any())
+            throw new Exception("You are the sole owner of one or more companies. Transfer ownership first.");
+
+        await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(currentUserId);
+
+        // الآن آمن نسجل مع UserId = currentUserId
+        await _userRepository.AddAuditAsync(new UsersAudit
+        {
+            UserId = currentUserId,
+            Action = "Hard Delete Account (Self)" +
+                     (string.IsNullOrWhiteSpace(reason) ? "" : $" | Reason={reason}"),
+            OccurredAt = DateTime.UtcNow
+        });
+
+        await _userRepository.HardDeleteAsync(currentUserId, currentUserId);
+        return true;
+    }
+
+
+
 }

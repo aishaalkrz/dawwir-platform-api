@@ -1,72 +1,227 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
+using PlatformJobsApi.DTOs.Orders;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
-namespace PlatformJobsApi.Repositories
+
+namespace PlatformJobsApi.Repositories;
+
+public class OrderRepository : IOrderRepository
 {
-    public class OrderRepository : IOrderRepository
+    private readonly PlatformJobsContext _db;
+    public OrderRepository(PlatformJobsContext db) => _db = db;
+
+    // -------- إنشاء --------
+    public async Task<Order> AddOrderUniqueAsync(int userId, int jobId, string? resumePath)
     {
-        private readonly PlatformJobsContext _context;
+        // فحص فريد (يتماشى مع UX_Orders_User_Job)
+        var existing = await _db.Orders
+            .AsNoTracking()
+            .FirstOrDefaultAsync(o => o.UserId == userId && o.JobId == jobId);
 
-        public OrderRepository(PlatformJobsContext context)
-        {
-            _context = context;
-        }
+        if (existing != null) return existing;
 
-        public async Task<Order> AddOrderAsync(Order order)
-        {
-            _context.Orders.Add(order);
-            await _context.SaveChangesAsync();
-            return order;
-        }
+        var job = await _db.Jobs
+            .AsNoTracking()
+            .Select(j => new { j.JobId, j.CompanyId })
+            .FirstOrDefaultAsync(j => j.JobId == jobId)
+            ?? throw new InvalidOperationException("Job not found.");
 
-        public async Task<Order?> GetOrderByIdAsync(int orderId)
+        var order = new Order
         {
-            return await _context.Orders
-                .Include(o => o.Job)
-                .ThenInclude(j => j.Company)
-                .Include(o => o.User)
-                .FirstOrDefaultAsync(o => o.OrderId == orderId);
-        }
+            UserId = userId,
+            JobId = job.JobId,
+            CompanyId = job.CompanyId,         // تعبئة تلقائية
+            ResumePath = resumePath,
+            SubmittedAt = DateTimeOffset.UtcNow,
+            OrderStatus = "Submitted"
+        };
 
-        public async Task<List<Order>> GetOrdersByJobIdAsync(int jobId)
-        {
-            return await _context.Orders
-                .Where(o => o.JobId == jobId)
-                .Include(o => o.User)
-                .ToListAsync();
-        }
-
-        public async Task<List<Order>> GetOrdersByCompanyIdAsync(int companyId)
-        {
-            return await _context.Orders
-                .Include(o => o.Job)
-                .ThenInclude(j => j.Company)
-                .Include(o => o.User)
-                .Where(o => o.Job.CompanyId == companyId)
-                .ToListAsync();
-        }
-
-        public async Task<List<Order>> GetOrdersByApplicantIdAsync(int userId)
-        {
-            return await _context.Orders
-                .Where(o => o.UserId == userId)
-                .Include(o => o.Job)
-                .ThenInclude(j => j.Company)
-                .ToListAsync();
-        }
-
-        public async Task UpdateOrderStatusAsync(Order order)
-        {
-            _context.Orders.Update(order);
-            await _context.SaveChangesAsync();
-        }
-        public async Task<IEnumerable<Order>> GetOrdersByUserIdAsync(int userId)
-        {
-            return await _context.Orders
-                .Where(o => o.UserId == userId)
-                .ToListAsync();
-        }
-
+        _db.Orders.Add(order);
+        await _db.SaveChangesAsync();
+        return order;
     }
+
+    // -------- قراءة --------
+    public Task<Order?> GetOrderByIdAsync(int orderId) =>
+        _db.Orders.FirstOrDefaultAsync(o => o.OrderId == orderId);
+
+    public Task<Order?> GetOrderWithDetailsByIdAsync(int orderId) =>
+        _db.Orders
+           .Include(o => o.Job)
+           .Include(o => o.User)
+           .Include(o => o.HiredForJob)
+           .FirstOrDefaultAsync(o => o.OrderId == orderId);
+
+    public Task<List<Order>> GetOrdersByJobIdAsync(int jobId) =>
+        _db.Orders.Where(o => o.JobId == jobId)
+                  .OrderByDescending(o => o.SubmittedAt)
+                  .ToListAsync();
+
+    public Task<List<Order>> GetOrdersByJobAsync(int jobId, int companyId) =>
+        _db.Orders.Where(o => o.JobId == jobId && o.CompanyId == companyId)
+                  .OrderByDescending(o => o.SubmittedAt)
+                  .ToListAsync();
+
+    public Task<List<Order>> GetOrdersByCompanyIdAsync(int companyId) =>
+        _db.Orders.Where(o => o.CompanyId == companyId)
+                  .OrderByDescending(o => o.SubmittedAt)
+                  .ToListAsync();
+
+    public Task<List<Order>> GetOrdersByApplicantIdAsync(int userId) =>
+        _db.Orders.Where(o => o.UserId == userId)
+                  .OrderByDescending(o => o.SubmittedAt)
+                  .ToListAsync();
+
+    public Task<IEnumerable<Order>> GetOrdersByUserIdAsync(int userId) =>
+        Task.FromResult<IEnumerable<Order>>(
+            _db.Orders.AsNoTracking()
+                      .Where(o => o.UserId == userId)
+                      .OrderByDescending(o => o.SubmittedAt)
+                      .AsEnumerable());
+
+    // -------- إسقاطات DTO --------
+    public async Task<OrderDetailDto?> GetOrderDetailDtoByIdAsync(int orderId)
+    {
+        return await _db.Orders
+            .Where(o => o.OrderId == orderId)
+            .Select(o => new OrderDetailDto
+            {
+                OrderId = o.OrderId,
+                JobId = o.JobId,
+                CompanyId = o.CompanyId,
+                UserId = o.UserId,
+                ResumePath = o.ResumePath,
+                SubmittedAt = o.SubmittedAt,
+                OrderStatus = o.OrderStatus,
+                InterviewAt = o.InterviewAt,
+                Note = o.Note,
+                HiredAt = o.HiredAt,
+                HiredForJobId = o.HiredForJobId,
+                JobTitle = o.Job.Title,
+                ApplicantFullName = o.User.FullName,  
+            })
+            .AsNoTracking()
+            .FirstOrDefaultAsync();
+    }
+
+    public Task<List<OrderSummaryDto>> GetUserOrderSummariesAsync(int userId) =>
+       _db.Orders
+         .Where(o => o.UserId == userId)
+         .OrderByDescending(o => o.SubmittedAt)
+         .Select(o => new OrderSummaryDto
+         {
+             OrderId = o.OrderId,
+             JobId = o.JobId,
+             UserId = o.UserId,
+             JobTitle = o.Job.Title,
+             ApplicantFullName = o.User.FullName ?? "",
+             ResumePath = o.ResumePath,
+             SubmittedAt = o.SubmittedAt,
+             OrderStatus = o.OrderStatus
+         })
+         .AsNoTracking()
+         .ToListAsync();
+
+    public Task<List<OrderSummaryDto>> GetCompanyOrderSummariesAsync(int companyId, string? status = null) =>
+        _db.Orders
+          .AsNoTracking()
+          .Where(o => o.CompanyId == companyId && (status == null || o.OrderStatus == status))
+          .OrderByDescending(o => o.SubmittedAt)
+          .Select(o => new OrderSummaryDto
+          {
+              OrderId = o.OrderId,
+              JobId = o.JobId,
+              UserId = o.UserId,
+              JobTitle = o.Job.Title,
+              ApplicantFullName = o.User.FullName ?? "",
+              ResumePath = o.ResumePath,
+              SubmittedAt = o.SubmittedAt,
+              OrderStatus = o.OrderStatus
+          })
+          .ToListAsync();
+
+
+    // -------- تحديثات عامة --------
+    public async Task UpdateOrderStatusAsync(Order order)
+    {
+        // يتوقع أن الحقل OrderStatus تم تغييره من الخارج
+        _db.Orders.Attach(order);
+        _db.Entry(order).Property(o => o.OrderStatus).IsModified = true;
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task<bool> UpdateNoteAsync(int orderId, string? note)
+    {
+        var order = await _db.Orders.FirstOrDefaultAsync(o => o.OrderId == orderId);
+        if (order == null) return false;
+        order.Note = note;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    // -------- سير العمل: مقابلة/توظيف/رفض --------
+    public async Task<bool> ScheduleInterviewAsync(int orderId, DateTimeOffset interviewAt, string? note = null)
+    {
+        var order = await _db.Orders.FirstOrDefaultAsync(o => o.OrderId == orderId);
+        if (order == null) return false;
+
+        order.InterviewAt = interviewAt;
+        if (!string.IsNullOrWhiteSpace(note)) order.Note = note;
+        order.OrderStatus = "Interview";
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> MarkHiredAsync(int orderId, int hiredForJobId, string? note = null)
+    {
+        var order = await _db.Orders.FirstOrDefaultAsync(o => o.OrderId == orderId);
+        if (order == null) return false;
+
+        // التحقق أن الوظيفة موجودة وتنتمي لنفس الشركة (اختياري لأن FK على job_id فقط هنا)
+        var job = await _db.Jobs.AsNoTracking().FirstOrDefaultAsync(j => j.JobId == hiredForJobId);
+        if (job == null) throw new InvalidOperationException("Hired job not found.");
+
+        order.HiredForJobId = hiredForJobId;
+        order.HiredAt = DateTimeOffset.UtcNow;
+        if (!string.IsNullOrWhiteSpace(note)) order.Note = note;
+        order.OrderStatus = "Hired";
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> MarkRejectedAsync(int orderId, string? note = null)
+    {
+        var order = await _db.Orders.FirstOrDefaultAsync(o => o.OrderId == orderId);
+        if (order == null) return false;
+
+        order.OrderStatus = "Rejected";
+        if (!string.IsNullOrWhiteSpace(note)) order.Note = note;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    // -------- حذف --------
+    public async Task<bool> DeleteOrderAsync(int userId, int orderId)
+    {
+        var order = await _db.Orders.FirstOrDefaultAsync(o => o.OrderId == orderId && o.UserId == userId);
+        if (order == null) return false;
+
+        _db.Orders.Remove(order);
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    // -------- تحقّقات --------
+    public Task<bool> HasAppliedAsync(int userId, int jobId) =>
+        _db.Orders.AnyAsync(o => o.UserId == userId && o.JobId == jobId);
+
+    public Task<Order?> GetByUserAndJobAsync(int userId, int jobId) =>
+        _db.Orders.FirstOrDefaultAsync(o => o.UserId == userId && o.JobId == jobId);
+
+    public Task<List<int>> GetAppliedJobIdsAsync(int userId) =>
+        _db.Orders.Where(o => o.UserId == userId)
+                  .Select(o => o.JobId)
+                  .Distinct()
+                  .ToListAsync();
 }

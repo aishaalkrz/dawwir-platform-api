@@ -23,6 +23,8 @@
         public string? Benefits { get; set; }
         public List<string>? Skills { get; set; }
         public List<string>? Categories { get; set; }
+
+        public bool IsSaved { get; set; }
     }
 
 }

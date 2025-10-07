@@ -146,6 +146,26 @@ namespace PlatformJobsApi.Repositories
             return true;
         }
 
+        public async Task<IReadOnlyList<int>> GetCompaniesWhereUserIsSoleOwnerAsync(int userId)
+        {
+            // نفترض أن دور "Owner" اسمه Owner وبـ role_scope = "Company"
+            var ownerRoleId = await _context.Roles
+                .Where(r => r.RoleName == "Owner" && r.RoleScope == "Company")
+                .Select(r => r.RoleId)
+                .FirstOrDefaultAsync();
+
+            if (ownerRoleId == 0) return Array.Empty<int>();
+
+            var q = from cu in _context.CompanyUsers
+                    where cu.RoleId == ownerRoleId
+                    group cu by cu.CompanyId into g
+                    where g.Count() == 1 && g.Any(x => x.UserId == userId)
+                    select g.Key;
+
+            return await q.ToListAsync();
+        }
+
+
     }
 
 }

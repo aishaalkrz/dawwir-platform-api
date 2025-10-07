@@ -15,5 +15,16 @@ namespace PlatformJobsApi.Services.Interfaces
 
         Task<List<JobSummaryDto>> GetLatestJobsAsync(int count);
 
+        Task<List<JobSummaryDto>> GetJobsByIdsAsync(IEnumerable<int> ids);
+
+
+        Task SaveJobForUserAsync(int userId, int jobId);
+        Task UnsaveJobForUserAsync(int userId, int jobId);
+        Task<List<JobSummaryDto>> GetSavedJobsForUserAsync(int userId);
+        Task<HashSet<int>> GetSavedJobIdsForUserAsync(int userId);
+
+
+
+
     }
 }

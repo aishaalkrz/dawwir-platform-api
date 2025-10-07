@@ -11,5 +11,8 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task DeleteAsync(PasswordResetToken token);
 
         Task InvalidateActiveTokensForUserAsync(int userId);
+
+
     }
+
 }

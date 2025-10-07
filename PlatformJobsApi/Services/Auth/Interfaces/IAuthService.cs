@@ -18,5 +18,10 @@ namespace PlatformJobsApi.Services.Auth.Interfaces
         
         Task<bool> ResetPasswordAsync(ResetPasswordRequest request);
 
+
+        Task<bool> DeactivateMyAccountAsync(int currentUserId, string? reason = null);
+        Task<bool> ReactivateMyAccountAsync(int currentUserId);
+        Task<bool> DeleteMyAccountAsync(int currentUserId, string? reason = null);
+
     }
 }

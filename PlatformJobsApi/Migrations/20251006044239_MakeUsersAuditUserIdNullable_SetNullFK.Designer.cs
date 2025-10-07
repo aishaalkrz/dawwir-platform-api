@@ -12,8 +12,8 @@ using PlatformJobsApi.Data;
 namespace PlatformJobsApi.Migrations
 {
     [DbContext(typeof(PlatformJobsContext))]
-    [Migration("20250919073416_AddPublishWindowAndJobStartDate")]
-    partial class AddPublishWindowAndJobStartDate
+    [Migration("20251006044239_MakeUsersAuditUserIdNullable_SetNullFK")]
+    partial class MakeUsersAuditUserIdNullable_SetNullFK
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -436,9 +436,39 @@ namespace PlatformJobsApi.Migrations
 
                     b.HasIndex("JobId");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "JobId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Orders_User_Job");
 
                     b.ToTable("Orders");
+                });
+
+            modelBuilder.Entity("PlatformJobsApi.Models.PasswordResetToken", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsUsed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("PasswordResetTokens");
                 });
 
             modelBuilder.Entity("PlatformJobsApi.Models.Role", b =>
@@ -510,6 +540,15 @@ namespace PlatformJobsApi.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("(sysutcdatetime())");
 
+                    b.Property<string>("DeactivateReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("deactivate_reason");
+
+                    b.Property<DateTime?>("DeactivatedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("deactivated_at");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -550,6 +589,9 @@ namespace PlatformJobsApi.Migrations
 
                     b.HasKey("UserId")
                         .HasName("PK__Users__B9BE370FA4498350");
+
+                    b.HasIndex("IsActive", "DeactivatedAt")
+                        .HasDatabaseName("IX_Users_IsActive_DeactivatedAt");
 
                     b.HasIndex(new[] { "NationalNumber" }, "UQ__Users__4449273AE9CFE598")
                         .IsUnique();
@@ -717,6 +759,30 @@ namespace PlatformJobsApi.Migrations
                     b.HasIndex("RoleId");
 
                     b.ToTable("UserRoles");
+                });
+
+            modelBuilder.Entity("PlatformJobsApi.Models.UserSavedJob", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.Property<int>("JobId")
+                        .HasColumnType("int")
+                        .HasColumnName("job_id");
+
+                    b.Property<DateTime>("SavedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("saved_at")
+                        .HasDefaultValueSql("(sysutcdatetime())");
+
+                    b.HasKey("UserId", "JobId")
+                        .HasName("PK_UserSavedJobs");
+
+                    b.HasIndex("JobId");
+
+                    b.ToTable("UserSavedJobs", (string)null);
                 });
 
             modelBuilder.Entity("PlatformJobsApi.Models.UserSkill", b =>
@@ -920,6 +986,17 @@ namespace PlatformJobsApi.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("PlatformJobsApi.Models.PasswordResetToken", b =>
+                {
+                    b.HasOne("PlatformJobsApi.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("PlatformJobsApi.Models.UserLanguage", b =>
                 {
                     b.HasOne("PlatformJobsApi.Models.User", "User")
@@ -964,6 +1041,27 @@ namespace PlatformJobsApi.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("PlatformJobsApi.Models.UserSavedJob", b =>
+                {
+                    b.HasOne("PlatformJobsApi.Models.Job", "Job")
+                        .WithMany("SavedByUsers")
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_UserSavedJobs_Jobs");
+
+                    b.HasOne("PlatformJobsApi.Models.User", "User")
+                        .WithMany("SavedJobs")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_UserSavedJobs_Users");
+
+                    b.Navigation("Job");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("PlatformJobsApi.Models.UserSkill", b =>
                 {
                     b.HasOne("PlatformJobsApi.Models.Skill", "Skill")
@@ -989,6 +1087,7 @@ namespace PlatformJobsApi.Migrations
                     b.HasOne("PlatformJobsApi.Models.User", "User")
                         .WithMany("UsersAudits")
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("FK__UsersAudi__user___0C85DE4D");
 
                     b.Navigation("User");
@@ -1008,6 +1107,8 @@ namespace PlatformJobsApi.Migrations
                     b.Navigation("JobSkills");
 
                     b.Navigation("Orders");
+
+                    b.Navigation("SavedByUsers");
                 });
 
             modelBuilder.Entity("PlatformJobsApi.Models.Role", b =>
@@ -1033,6 +1134,8 @@ namespace PlatformJobsApi.Migrations
                     b.Navigation("Notifications");
 
                     b.Navigation("Orders");
+
+                    b.Navigation("SavedJobs");
 
                     b.Navigation("UserLanguages");
 

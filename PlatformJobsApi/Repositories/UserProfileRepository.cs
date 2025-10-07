@@ -138,5 +138,87 @@ namespace PlatformJobsApi.Repositories
             _context.UserLanguages.Remove(language);
             await _context.SaveChangesAsync();
         }
+
+
+
+        // ====== Profile Photo ======
+        public async Task UpdateProfilePhotoAsync(int userId, string relativePath)
+        {
+            var profile = await _context.UserProfiles.FirstOrDefaultAsync(p => p.UserId == userId);
+            if (profile == null)
+            {
+                profile = new UserProfile
+                {
+                    UserId = userId,
+                    ProfilePhoto = relativePath,
+                    CreatedAt = DateTime.UtcNow,
+                    EmploymentStatus = "Not Set"
+                };
+                _context.UserProfiles.Add(profile);
+            }
+            else
+            {
+                profile.ProfilePhoto = relativePath;
+                profile.UpdatedAt = DateTime.UtcNow;
+                _context.UserProfiles.Update(profile);
+            }
+            await _context.SaveChangesAsync();
+        }
+
+        // ====== Convenience: AddOrUpdateSkill ======
+        public async Task<bool> AddOrUpdateSkillAsync(int userId, int skillId, int proficiency, int yearsExperience)
+        {
+            // تأكد أن الـSkill موجود
+            var skillExists = await _context.Skills.AnyAsync(s => s.SkillId == skillId);
+            if (!skillExists) return false;
+
+            var link = await _context.UserSkills
+                .FirstOrDefaultAsync(us => us.UserId == userId && us.SkillId == skillId);
+
+            if (link == null)
+            {
+                link = new UserSkill
+                {
+                    UserId = userId,
+                    SkillId = skillId,
+                    Proficiency = proficiency,
+                    YearsExperience = yearsExperience
+                };
+                _context.UserSkills.Add(link);
+            }
+            else
+            {
+                link.Proficiency = proficiency;
+                link.YearsExperience = yearsExperience;
+                _context.UserSkills.Update(link);
+            }
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
+        // ====== Convenience: AddLanguage Idempotent ======
+        public async Task<bool> AddLanguageIdempotentAsync(int userId, string language)
+        {
+            if (string.IsNullOrWhiteSpace(language)) return false;
+
+            language = language.Trim();
+            // لو تحب توحّد كيسينغ:
+            // language = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(language.ToLowerInvariant());
+
+            var exists = await _context.UserLanguages
+                .AnyAsync(ul => ul.UserId == userId && ul.Language == language);
+
+            if (!exists)
+            {
+                _context.UserLanguages.Add(new UserLanguage
+                {
+                    UserId = userId,
+                    Language = language
+                });
+                await _context.SaveChangesAsync();
+            }
+            return true;
+        }
+
     }
 }

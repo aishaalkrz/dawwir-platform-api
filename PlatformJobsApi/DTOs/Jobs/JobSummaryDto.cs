@@ -15,6 +15,8 @@
         public bool IsRemote { get; set; }
 
         public int? OrdersCount { get; set; }
+
+        public bool IsSaved { get; set; }
     }
 
 }

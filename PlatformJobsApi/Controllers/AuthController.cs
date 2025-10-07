@@ -1,4 +1,6 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using PlatformJobsApi.DTOs.Auth.Delete;
 using PlatformJobsApi.DTOs.Auth.Forget_Password;
 using PlatformJobsApi.DTOs.Auth.Login;
 using PlatformJobsApi.DTOs.Auth.Register;
@@ -12,8 +14,7 @@ public class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
 
-    public AuthController(IAuthService authService)
-    {
+    public AuthController(IAuthService authService ){
         _authService = authService;
     }
 
@@ -118,4 +119,62 @@ public class AuthController : ControllerBase
             return StatusCode(500, new { code = "INTERNAL_ERROR", message = "Unexpected server error." });
         }
     }
+
+    [Authorize]
+    [HttpPost("deactivate")]
+    public async Task<IActionResult> Deactivate([FromBody] DeactivateAccountRequest? request)
+    {
+        var userId = User.GetUserId();
+        if (userId == null) return Unauthorized(ApiResponse<string>.Fail("UNAUTHORIZED"));
+
+        try
+        {
+            await _authService.DeactivateMyAccountAsync(userId.Value, request?.Reason);
+            return Ok(ApiResponse<string>.Ok("Account deactivated."));
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(ApiResponse<string>.Fail(ex.Message));
+        }
+    }
+
+    [Authorize]
+    [HttpPost("reactivate")]
+    public async Task<IActionResult> Reactivate()
+    {
+        var userId = User.GetUserId();
+        if (userId == null) return Unauthorized(ApiResponse<string>.Fail("UNAUTHORIZED"));
+
+        try
+        {
+            await _authService.ReactivateMyAccountAsync(userId.Value);
+            return Ok(ApiResponse<string>.Ok("Account reactivated."));
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(ApiResponse<string>.Fail(ex.Message));
+        }
+    }
+
+    [Authorize]
+    [HttpDelete("delete-account")]
+    public async Task<IActionResult> DeleteAccount([FromBody] DeleteAccountRequest? request)
+    {
+        var userId = User.GetUserId();
+        if (userId == null) return Unauthorized(ApiResponse<string>.Fail("UNAUTHORIZED"));
+
+        try
+        {
+            await _authService.DeleteMyAccountAsync(userId.Value, request?.Reason);
+            return Ok(ApiResponse<string>.Ok("Account deleted."));
+        }
+        catch (Exception ex)
+        {
+            // حالة المالك الوحيد لشركة
+            if (ex.Message.Contains("sole owner", StringComparison.OrdinalIgnoreCase))
+                return BadRequest(ApiResponse<string>.Fail("You are the sole owner of one or more companies. Transfer ownership first."));
+            return BadRequest(ApiResponse<string>.Fail(ex.Message));
+        }
+    }
+
 }
