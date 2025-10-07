@@ -297,6 +297,9 @@ namespace PlatformJobsApi.Migrations
                     b.HasKey("JobId")
                         .HasName("PK__Jobs__6E32B6A5B91AB466");
 
+                    b.HasAlternateKey("JobId", "CompanyId")
+                        .HasName("AK_Jobs_JobId_CompanyId");
+
                     b.HasIndex("CompanyId");
 
                     b.ToTable("Jobs");
@@ -403,9 +406,30 @@ namespace PlatformJobsApi.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("OrderId"));
 
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("int")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset?>("HiredAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("hired_at");
+
+                    b.Property<int?>("HiredForJobId")
+                        .HasColumnType("int")
+                        .HasColumnName("hired_for_job_id");
+
+                    b.Property<DateTimeOffset?>("InterviewAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("interview_at");
+
                     b.Property<int>("JobId")
                         .HasColumnType("int")
                         .HasColumnName("job_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("note");
 
                     b.Property<string>("OrderStatus")
                         .IsRequired()
@@ -418,9 +442,9 @@ namespace PlatformJobsApi.Migrations
                         .HasColumnType("nvarchar(500)")
                         .HasColumnName("resume_path");
 
-                    b.Property<DateTime>("SubmittedAt")
+                    b.Property<DateTimeOffset>("SubmittedAt")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("datetime2")
+                        .HasColumnType("datetimeoffset")
                         .HasColumnName("submitted_at")
                         .HasDefaultValueSql("(sysutcdatetime())");
 
@@ -429,9 +453,14 @@ namespace PlatformJobsApi.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("OrderId")
-                        .HasName("PK__Orders__4659622998E48694");
+                        .HasName("PK_Orders");
 
-                    b.HasIndex("JobId");
+                    b.HasIndex("CompanyId")
+                        .HasDatabaseName("IX_Orders_CompanyId");
+
+                    b.HasIndex("HiredForJobId");
+
+                    b.HasIndex("JobId", "CompanyId");
 
                     b.HasIndex("UserId", "JobId")
                         .IsUnique()
@@ -964,19 +993,28 @@ namespace PlatformJobsApi.Migrations
 
             modelBuilder.Entity("PlatformJobsApi.Models.Order", b =>
                 {
-                    b.HasOne("PlatformJobsApi.Models.Job", "Job")
-                        .WithMany("Orders")
-                        .HasForeignKey("JobId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("FK__Orders__job_id__6D0D32F4");
+                    b.HasOne("PlatformJobsApi.Models.Job", "HiredForJob")
+                        .WithMany()
+                        .HasForeignKey("HiredForJobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_Orders_HiredForJob");
 
                     b.HasOne("PlatformJobsApi.Models.User", "User")
                         .WithMany("Orders")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("FK__Orders__user_id__6E01572D");
+                        .HasConstraintName("FK_Orders_Users_UserId");
+
+                    b.HasOne("PlatformJobsApi.Models.Job", "Job")
+                        .WithMany("Orders")
+                        .HasForeignKey("JobId", "CompanyId")
+                        .HasPrincipalKey("JobId", "CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_Orders_Jobs_JobId_CompanyId");
+
+                    b.Navigation("HiredForJob");
 
                     b.Navigation("Job");
 

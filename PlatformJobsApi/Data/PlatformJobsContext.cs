@@ -152,6 +152,9 @@ public partial class PlatformJobsContext : DbContext
         {
             entity.HasKey(e => e.JobId).HasName("PK__Jobs__6E32B6A5B91AB466");
 
+            entity.HasAlternateKey(e => new { e.JobId, e.CompanyId })
+             .HasName("AK_Jobs_JobId_CompanyId");
+
             entity.Property(e => e.JobId).HasColumnName("job_id");
             entity.Property(e => e.Benefits).HasColumnName("benefits");
             entity.Property(e => e.CompanyId).HasColumnName("company_id");
@@ -216,6 +219,9 @@ public partial class PlatformJobsContext : DbContext
                         j.IndexerProperty<int>("JobId").HasColumnName("job_id");
                         j.IndexerProperty<int>("CategoryId").HasColumnName("category_id");
                     });
+
+ 
+
         });
 
         modelBuilder.Entity<JobCategory>(entity =>
@@ -271,33 +277,50 @@ public partial class PlatformJobsContext : DbContext
 
         modelBuilder.Entity<Order>(entity =>
         {
-            entity.HasKey(e => e.OrderId).HasName("PK__Orders__4659622998E48694");
+            entity.HasKey(e => e.OrderId).HasName("PK_Orders");
 
             entity.Property(e => e.OrderId).HasColumnName("order_id");
             entity.Property(e => e.JobId).HasColumnName("job_id");
-            entity.Property(e => e.OrderStatus)
-                .HasMaxLength(50)
-                .HasColumnName("order_status");
-            entity.Property(e => e.ResumePath)
-                .HasMaxLength(500)
-                .HasColumnName("resume_path");
-            entity.Property(e => e.SubmittedAt)
-                .HasDefaultValueSql("(sysutcdatetime())")
-                .HasColumnName("submitted_at");
+            entity.Property(e => e.CompanyId).HasColumnName("company_id"); // جديد
             entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.ResumePath).HasMaxLength(500).HasColumnName("resume_path");
+            entity.Property(e => e.SubmittedAt).HasDefaultValueSql("(sysutcdatetime())").HasColumnName("submitted_at");
+            entity.Property(e => e.OrderStatus).HasMaxLength(50).HasColumnName("order_status");
 
-            entity.HasOne(d => d.Job).WithMany(p => p.Orders)
-                .HasForeignKey(d => d.JobId)
-                .HasConstraintName("FK__Orders__job_id__6D0D32F4");
+            // الحقول الجديدة
+            entity.Property(e => e.InterviewAt).HasColumnName("interview_at");
+            entity.Property(e => e.Note).HasMaxLength(1000).HasColumnName("note");
+            entity.Property(e => e.HiredAt).HasColumnName("hired_at");
+            entity.Property(e => e.HiredForJobId).HasColumnName("hired_for_job_id");
 
-            entity.HasOne(d => d.User).WithMany(p => p.Orders)
-                .HasForeignKey(d => d.UserId)
-                .HasConstraintName("FK__Orders__user_id__6E01572D");
+            // FK مركّب إلى Jobs (يضمن CompanyId مطابق لشركة الـ Job)
+            entity.HasOne(o => o.Job)
+                  .WithMany(j => j.Orders)
+                  .HasForeignKey(o => new { o.JobId, o.CompanyId })
+                  .HasPrincipalKey(nameof(Job.JobId), nameof(Job.CompanyId)) 
+                  .HasConstraintName("FK_Orders_Jobs_JobId_CompanyId")
+                  .OnDelete(DeleteBehavior.Cascade);
 
+
+            entity.HasOne(o => o.User)
+                  .WithMany(u => u.Orders)
+                  .HasForeignKey(o => o.UserId)
+                  .HasConstraintName("FK_Orders_Users_UserId");
+
+            // فهارس
+            entity.HasIndex(e => e.CompanyId).HasDatabaseName("IX_Orders_CompanyId");
             entity.HasIndex(e => new { e.UserId, e.JobId })
-           .IsUnique()
-           .HasDatabaseName("UX_Orders_User_Job");
+                  .IsUnique()
+                  .HasDatabaseName("UX_Orders_User_Job");
+
+            entity.HasOne(o => o.HiredForJob)
+                  .WithMany() // ما عندك collection مقابلة
+                  .HasForeignKey(o => o.HiredForJobId)
+                  .HasConstraintName("FK_Orders_HiredForJob")
+                  .OnDelete(DeleteBehavior.Restrict);
+
         });
+
 
         modelBuilder.Entity<Role>(entity =>
         {

@@ -1,26 +1,21 @@
 ﻿using PlatformJobsApi.DTOs.Orders;
 
-namespace PlatformJobsApi.Services.Interfaces
+public interface IOrderService
 {
-    public interface IOrderService
-    {
-        // إنشاء طلب
-        Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto);
+    Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto);
 
-        // استرجاع
-        Task<List<OrderSummaryDto>> GetOrdersByJobIdAsync(int jobId);
-        Task<List<OrderSummaryDto>> GetOrdersByCompanyIdAsync(int companyId);
-        Task<IEnumerable<OrderSummaryDto>> GetOrdersByUserIdAsync(int userId);
-        Task<OrderDetailDto?> GetOrderByIdAsync(int orderId);
+    Task<OrderDetailDto?> GetOrderDetailAsync(int orderId);
+    Task<List<OrderSummaryDto>> GetUserSummariesAsync(int userId);
+    Task<List<OrderSummaryDto>> GetCompanySummariesAsync(int companyId, string? status = null);
 
-        // تحديث/سحب
-        Task<bool> UpdateOrderStatusAsync(int orderId, UpdateOrderStatusRequestDto dto);
-        Task<bool> WithdrawOrderAsync(int userId, int orderId);
+    Task<bool> SetUnderReviewAsync(int companyId, int orderId, string? note = null);
+    Task<bool> ScheduleInterviewAsync(int companyId, int orderId, DateTimeOffset interviewAt, string? note = null);
+    Task<bool> MarkHiredAsync(int companyId, int orderId, int hiredForJobId, string? note = null);
+    Task<bool> MarkRejectedAsync(int companyId, int orderId, string? note = null);
+    Task<bool> UpdateNoteAsync(int companyId, int orderId, string? note);
 
-        // فحص: هل سبق التقديم على وظيفة معيّنة؟
-        Task<bool> HasAppliedAsync(int userId, int jobId);
+    Task<bool> DeleteOwnOrderAsync(int userId, int orderId);
 
-        // جميع معرفات الوظائف التي تقدّم لها المستخدم (تفيد لتعطيل زر "تقديم")
-        Task<List<int>> GetAppliedJobIdsAsync(int userId);
-    }
+    Task<UserOrderStatsDto> GetUserStatsAsync(int userId);
+    Task<CompanyOrderStatsDto> GetCompanyStatsAsync(int companyId);
 }
