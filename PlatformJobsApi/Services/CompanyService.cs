@@ -513,6 +513,13 @@ namespace PlatformJobsApi.Services
                  : throw new ArgumentException("Invalid website URL.");
         }
 
+
+        public Task<bool> IsOwnerOfCompanyAsync(int userId, int companyId)
+    => _companyRepository.IsOwnerOfCompanyAsync(userId, companyId);
+
+        public Task<int[]> GetOwnedCompanyIdsAsync(int userId)
+            => _companyRepository.GetOwnedCompanyIdsAsync(userId);
+
     }
 
 

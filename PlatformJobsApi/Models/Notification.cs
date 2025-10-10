@@ -18,4 +18,12 @@ public partial class Notification
     public DateTime SentAt { get; set; }
 
     public virtual User User { get; set; } = null!;
+
+    public int? ActorUserId { get; set; }           // من قام بالفعل
+    public string? ActorName { get; set; }
+    public int? JobId { get; set; }
+    public string? JobTitle { get; set; }
+    public int? OrderId { get; set; }
+    public int? CompanyId { get; set; }
+
 }

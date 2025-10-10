@@ -99,14 +99,18 @@ namespace PlatformJobsApi.Services
             return await _jobRepository.GetCompanyJobsPageAsync(companyId, q);
         }
 
-        // ==== Read (detail) ====
-        public async Task<JobDetailDto?> GetJobByIdAsync(int jobId)
+        // قبل:
+        // public async Task<JobDetailDto?> GetJobByIdAsync(int jobId)
+
+        // بعد:
+        public async Task<JobDetailDto?> GetJobByIdAsync(int jobId, int? viewerUserId = null)
         {
-            var job = await _jobRepository.GetJobByIdAsync(jobId, includeCompany: true, includeCategories: true, includeSkills: true);
+            var job = await _jobRepository.GetJobByIdAsync(
+                jobId, includeCompany: true, includeCategories: true, includeSkills: true);
             if (job == null) return null;
 
-            // حارس انتهاء الصلاحية
-            var now = DateTime.Now;
+            // حارس انتهاء الصلاحية (يفضّل UTC لو قاعدة بياناتك UTC)
+            var now = DateTime.UtcNow;
             if (job.JobDeadline.HasValue &&
                 job.JobDeadline.Value < now &&
                 (job.JobStatus == "Open" || job.JobStatus == "Paused"))
@@ -115,7 +119,15 @@ namespace PlatformJobsApi.Services
                 await _jobRepository.UpdateJobAsync(job);
             }
 
-            return MapToDetail(job);
+            var dto = MapToDetail(job);
+
+            // ✅ حساب فلاغ الملكية
+            if (viewerUserId.HasValue)
+                dto.IsOwnerOfCompany = await IsOwnerOfCompanyAsync(viewerUserId.Value, job.CompanyId);
+            else
+                dto.IsOwnerOfCompany = false;
+
+            return dto;
         }
 
         // ==== Update (basic fields + relations) ====
@@ -191,9 +203,21 @@ namespace PlatformJobsApi.Services
         }
 
         // ==== Search & latest ====
-        public async Task<List<JobSummaryDto>> SearchJobsAsync(JobSearchDto filter)
+        public async Task<List<JobSummaryDto>> SearchJobsAsync(
+         JobSearchDto filter,
+         int? viewerUserId = null,
+         bool excludeOwned = true)
         {
             var jobs = await _jobRepository.SearchJobsAsync(filter);
+
+            // استثناء وظائف الشركات المملوكة للـViewer (مالك فقط)
+            if (excludeOwned && viewerUserId.HasValue)
+            {
+                var ownedIds = await GetOwnedCompanyIdsAsync(viewerUserId.Value);
+                if (ownedIds.Count > 0)
+                    jobs = jobs.Where(j => !ownedIds.Contains(j.CompanyId)).ToList();
+            }
+
             return jobs.Select(j => new JobSummaryDto
             {
                 JobId = j.JobId,
@@ -210,10 +234,22 @@ namespace PlatformJobsApi.Services
             }).ToList();
         }
 
-        public async Task<List<JobSummaryDto>> GetLatestJobsAsync(int count)
+        public async Task<List<JobSummaryDto>> GetLatestJobsAsync(
+            int count,
+            int? viewerUserId = null,
+            bool excludeOwned = true)
         {
-            await _jobRepository.ExpireJobsAsync(DateTime.Now);
+            await _jobRepository.ExpireJobsAsync(DateTime.UtcNow);
+
             var jobs = await _jobRepository.GetLatestJobsAsync(count);
+
+            if (excludeOwned && viewerUserId.HasValue)
+            {
+                var ownedIds = await GetOwnedCompanyIdsAsync(viewerUserId.Value);
+                if (ownedIds.Count > 0)
+                    jobs = jobs.Where(j => !ownedIds.Contains(j.CompanyId)).ToList();
+            }
+
             return jobs.Select(j => new JobSummaryDto
             {
                 JobId = j.JobId,
@@ -229,6 +265,7 @@ namespace PlatformJobsApi.Services
                 IsRemote = j.IsRemote
             }).ToList();
         }
+
 
 
         public Task<List<JobSummaryDto>> GetJobsByIdsAsync(IEnumerable<int> ids)
@@ -238,6 +275,7 @@ namespace PlatformJobsApi.Services
         private static JobDetailDto MapToDetail(Job job) => new JobDetailDto
         {
             JobId = job.JobId,
+            CompanyId = job.CompanyId,                               // ✅ أضفناها
             Title = job.Title,
             CompanyName = job.Company?.CompanyName ?? string.Empty,
             LocationCity = job.LocationCity,
@@ -261,6 +299,7 @@ namespace PlatformJobsApi.Services
                 .Where(n => !string.IsNullOrWhiteSpace(n))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList() ?? new(),
+            // IsOwnerOfCompany سيُضبط بعد هذه الخطوة
         };
 
 
@@ -285,5 +324,32 @@ namespace PlatformJobsApi.Services
         public Task<HashSet<int>> GetSavedJobIdsForUserAsync(int userId)
             => _jobRepository.GetSavedJobIdsForUserAsync(userId);
 
+
+
+
+
+        private async Task<bool> IsOwnerOfCompanyAsync(int userId, int companyId)
+        {
+            var roles = await _companyUserRepository.GetCompanyRolesForUserAsync(userId);
+
+            return roles.Any(r =>
+                r.RoleName.Equals("Owner", StringComparison.OrdinalIgnoreCase) &&
+                r.CompanyId.HasValue &&
+                r.CompanyId.Value == companyId);
+        }
+
+        private async Task<HashSet<int>> GetOwnedCompanyIdsAsync(int userId)
+        {
+            var roles = await _companyUserRepository.GetCompanyRolesForUserAsync(userId);
+
+            return roles
+                .Where(r => r.RoleName.Equals("Owner", StringComparison.OrdinalIgnoreCase)
+                         && r.CompanyId.HasValue)       
+                .Select(r => r.CompanyId!.Value)        
+                .ToHashSet();                           
+        }
+
+
     }
+
 }

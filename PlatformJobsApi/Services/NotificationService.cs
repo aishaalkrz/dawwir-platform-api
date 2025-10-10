@@ -21,7 +21,7 @@ namespace PlatformJobsApi.Services
         // الأدوار المستقبِلة لإشعار "وصل طلب جديد"
         private static readonly HashSet<string> CompanyRecipientRoles = new(StringComparer.OrdinalIgnoreCase)
         {
-            "Owner", "HR", "Recruiter"
+            "Owner"
         };
 
         public NotificationService(
@@ -34,45 +34,45 @@ namespace PlatformJobsApi.Services
             _companyUserRepo = companyUserRepo;
         }
 
-        /// <summary>
-        /// إشعار الشركة عند تقديم المستخدم على وظيفة.
-        /// </summary>
         public async Task NotifyJobAppliedAsync(Order order, int actorUserId)
         {
-            // معلومات الوظيفة (العنوان + الشركة)
             var job = await _db.Jobs
                 .Where(j => j.JobId == order.JobId)
                 .Select(j => new { j.JobId, j.Title, j.CompanyId })
                 .FirstOrDefaultAsync();
+            if (job is null) return;
 
-            if (job is null) return; // لو الوظيفة محذوفة
-
-            // اسم المتقدم (ودّي)
             var applicantName = await _db.Users
                 .Where(u => u.UserId == order.UserId)
                 .Select(u => u.FullName)
                 .FirstOrDefaultAsync() ?? $"User #{order.UserId}";
 
-            // مستلمي الشركة (أدوار محددة)
             var recipients = await _companyUserRepo
                 .QueryCompanyUsers(job.CompanyId)
                 .Where(cu => CompanyRecipientRoles.Contains(cu.Role.RoleName))
                 .Select(cu => cu.UserId)
                 .Distinct()
                 .ToListAsync();
-
             if (recipients.Count == 0) return;
 
             var message = $"{applicantName} applied for \"{job.Title}\" (Order #{order.OrderId}).";
-
             var now = DateTime.UtcNow;
+
             var rows = recipients.Select(uid => new Notification
             {
-                UserId = uid,                       // المستلم: مستخدم من فريق الشركة
+                UserId = uid,
                 NotificationType = NotificationTypes.JobApplied,
                 Message = message,
                 IsRead = false,
-                SentAt = now
+                SentAt = now,
+
+                // ✅ الحقول الخفيفة
+                ActorUserId = order.UserId,
+                ActorName = applicantName,
+                JobId = job.JobId,
+                JobTitle = job.Title,
+                OrderId = order.OrderId,
+                CompanyId = job.CompanyId
             });
 
             await _notifRepo.AddRangeAsync(rows);
@@ -83,23 +83,34 @@ namespace PlatformJobsApi.Services
         /// </summary>
         public async Task NotifyApplicationStatusChangedAsync(Order order, string newStatus, int actorUserId)
         {
-            // عنوان الوظيفة (ودّي)
             var jobTitle = await _db.Jobs
                 .Where(j => j.JobId == order.JobId)
                 .Select(j => j.Title)
                 .FirstOrDefaultAsync() ?? $"Job #{order.JobId}";
 
-            string message = BuildApplicantMessage(jobTitle, newStatus, order.InterviewAt);
+            var actorName = await _db.Users
+                .Where(u => u.UserId == actorUserId)
+                .Select(u => u.FullName)
+                .FirstOrDefaultAsync();
 
             await _notifRepo.AddAsync(new Notification
             {
-                UserId = order.UserId,                  // المستلم: المتقدّم
+                UserId = order.UserId,
                 NotificationType = ChooseType(newStatus),
-                Message = message,
+                Message = BuildApplicantMessage(jobTitle, newStatus, order.InterviewAt),
                 IsRead = false,
-                SentAt = DateTime.UtcNow
+                SentAt = DateTime.UtcNow,
+
+                // ✅ الحقول الخفيفة
+                ActorUserId = actorUserId,
+                ActorName = actorName,
+                JobId = order.JobId,
+                JobTitle = jobTitle,
+                OrderId = order.OrderId,
+                CompanyId = order.CompanyId
             });
         }
+
 
         public Task<List<Notification>> GetUserNotificationsAsync(int userId, bool onlyUnread = false)
             => _notifRepo.GetUserNotificationsAsync(userId, onlyUnread);

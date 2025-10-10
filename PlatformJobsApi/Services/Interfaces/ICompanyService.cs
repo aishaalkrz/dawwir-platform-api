@@ -30,5 +30,12 @@ namespace PlatformJobsApi.Services.Interfaces
         Task<UserProfileDto?> GetCompanyUserProfileAsync(int companyId, int userId, int actorUserId);
 
 
+
+        Task<bool> IsOwnerOfCompanyAsync(int userId, int companyId);
+        Task<int[]> GetOwnedCompanyIdsAsync(int userId);
+
+
+
+
     }
 }

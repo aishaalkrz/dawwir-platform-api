@@ -110,6 +110,20 @@ namespace PlatformJobsApi.Controllers
             var ok = await _orders.UpdateNoteAsync(companyId, orderId, body.Note);
             return ok ? NoContent() : NotFound();
         }
+
+
+        [HttpGet("me/has-applied")]
+        public async Task<ActionResult<object>> HasApplied([FromQuery] int jobId)
+        {
+            if (jobId <= 0) return BadRequest(new { message = "INVALID_JOB_ID" });
+
+            var userIdStr = User.FindFirst("sub")?.Value ?? User.FindFirst("userId")?.Value;
+            if (!int.TryParse(userIdStr, out var userId))
+                return Unauthorized(new { message = "NO_USER" });
+
+            var applied = await _orders.HasAppliedAsync(userId, jobId);
+            return Ok(new { applied });
+        }
     }
 
 }

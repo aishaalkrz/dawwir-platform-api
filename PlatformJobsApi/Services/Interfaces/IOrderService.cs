@@ -19,4 +19,6 @@ public interface IOrderService
 
     Task<UserOrderStatsDto> GetUserStatsAsync(int userId);
     Task<CompanyOrderStatsDto> GetCompanyStatsAsync(int companyId);
+
+    Task<bool> HasAppliedAsync(int userId, int jobId);
 }

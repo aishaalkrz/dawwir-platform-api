@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Services.Interfaces;
 
@@ -18,9 +19,7 @@ namespace PlatformJobsApi.Controllers
         }
 
         // استخراج userId من الـ JWT
-        private int CurrentUserId =>
-            int.TryParse(User.FindFirst("sub")?.Value ?? User.FindFirst("user_id")?.Value, out var id) ? id : 0;
-
+        private int CurrentUserId => User.GetUserId() ?? 0;
         // ================== عرض الإشعارات ==================
 
         /// <summary>

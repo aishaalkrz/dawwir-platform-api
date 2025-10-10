@@ -6,7 +6,7 @@ namespace PlatformJobsApi.Repositories.Interfaces
     public interface IOrderRepository
     {
         // إنشاء
-        Task<Order> AddOrderUniqueAsync(int userId, int jobId, string? resumePath);
+        public Task<Order> AddOrderUniqueAsync(int userId, int jobId, string? resumePath, string? coverLetter);
 
         // قراءة
         Task<Order?> GetOrderByIdAsync(int orderId);

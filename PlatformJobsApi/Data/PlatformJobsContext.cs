@@ -292,6 +292,7 @@ public partial class PlatformJobsContext : DbContext
             entity.Property(e => e.Note).HasMaxLength(1000).HasColumnName("note");
             entity.Property(e => e.HiredAt).HasColumnName("hired_at");
             entity.Property(e => e.HiredForJobId).HasColumnName("hired_for_job_id");
+            entity.Property(o => o.CoverLetter).HasMaxLength(1000).IsUnicode().IsRequired(false);
 
             // FK مركّب إلى Jobs (يضمن CompanyId مطابق لشركة الـ Job)
             entity.HasOne(o => o.Job)
@@ -307,6 +308,7 @@ public partial class PlatformJobsContext : DbContext
                   .HasForeignKey(o => o.UserId)
                   .HasConstraintName("FK_Orders_Users_UserId");
 
+     
             // فهارس
             entity.HasIndex(e => e.CompanyId).HasDatabaseName("IX_Orders_CompanyId");
             entity.HasIndex(e => new { e.UserId, e.JobId })

@@ -77,13 +77,12 @@ namespace PlatformJobsApi.Controllers
 
             return Ok(ApiResponse<PagedResult<JobSummaryDto>>.Ok(result));
         }
-
-        // ===== Detail =====
         [HttpGet("{jobId}")]
         [AllowAnonymous]
         public async Task<IActionResult> GetJobById(int jobId)
         {
-            var job = await _jobService.GetJobByIdAsync(jobId);
+            var viewerUserId = GetCurrentUserId();
+            var job = await _jobService.GetJobByIdAsync(jobId, viewerUserId);
             if (job == null)
                 return NotFound(ApiResponse<string>.Fail("Job not found."));
 
@@ -92,6 +91,7 @@ namespace PlatformJobsApi.Controllers
 
             return Ok(ApiResponse<JobDetailDto>.Ok(job));
         }
+
 
         // ===== Update =====
         [HttpPut("{jobId}")]
@@ -161,12 +161,12 @@ namespace PlatformJobsApi.Controllers
             }
         }
 
-        // ===== Search =====
         [HttpGet("search")]
         [AllowAnonymous]
-        public async Task<IActionResult> SearchJobs([FromQuery] JobSearchDto filter)
+        public async Task<IActionResult> SearchJobs([FromQuery] JobSearchDto filter, [FromQuery] bool excludeOwned = true)
         {
-            var jobs = await _jobService.SearchJobsAsync(filter);
+            var viewerUserId = GetCurrentUserId();
+            var jobs = await _jobService.SearchJobsAsync(filter, viewerUserId, excludeOwned);
 
             var savedIds = await GetSavedIdsForCurrentUserOrEmpty();
             foreach (var j in jobs) j.IsSaved = savedIds.Contains(j.JobId);
@@ -174,20 +174,21 @@ namespace PlatformJobsApi.Controllers
             return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
         }
 
-        // ===== Latest =====
         [HttpGet("latest")]
         [AllowAnonymous]
-        public async Task<IActionResult> GetLatestJobs([FromQuery] int count = 8)
+        public async Task<IActionResult> GetLatestJobs([FromQuery] int count = 8, [FromQuery] bool excludeOwned = true)
         {
             if (count <= 0 || count > 100) count = 20;
 
-            var jobs = await _jobService.GetLatestJobsAsync(count);
+            var viewerUserId = GetCurrentUserId();
+            var jobs = await _jobService.GetLatestJobsAsync(count, viewerUserId, excludeOwned);
 
             var savedIds = await GetSavedIdsForCurrentUserOrEmpty();
             foreach (var j in jobs) j.IsSaved = savedIds.Contains(j.JobId);
 
             return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
         }
+
 
         // ===== Save / Unsave (DB) =====
         [HttpPost("{jobId}/save")]

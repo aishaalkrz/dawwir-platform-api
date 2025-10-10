@@ -116,5 +116,44 @@ namespace PlatformJobsApi.Repositories
 
             return (jobsCount, teamCount, avgRating);
         }
+
+
+        private async Task<int> GetOwnerRoleIdAsync()
+        {
+            // يعتمد على Role.Name = "Owner" (حسّاس لحالة الحروف؟ استعمل NormalizedName لو موجود)
+            var roleId = await _context.Roles
+                .Where(r => r.RoleName == "Owner")
+                .Select(r => r.RoleId)
+                .FirstOrDefaultAsync();
+
+            if (roleId == 0)
+            {
+                // فfallback لو ما فيه Role بالاسم (اختياري: اقرأ من إعدادات)
+                // throw new InvalidOperationException("OWNER_ROLE_NOT_FOUND");
+            }
+            return roleId;
+        }
+
+        public async Task<bool> IsOwnerOfCompanyAsync(int userId, int companyId)
+        {
+            var ownerRoleId = await GetOwnerRoleIdAsync();
+            return await _context.CompanyUsers.AsNoTracking()
+                .AnyAsync(cu => cu.UserId == userId
+                             && cu.CompanyId == companyId
+                             && (cu.Role.RoleName == "Owner"
+                                 || (ownerRoleId != 0 && cu.RoleId == ownerRoleId)));
+        }
+
+        public async Task<int[]> GetOwnedCompanyIdsAsync(int userId)
+        {
+            var ownerRoleId = await GetOwnerRoleIdAsync();
+            return await _context.CompanyUsers.AsNoTracking()
+                .Where(cu => cu.UserId == userId
+                          && (cu.Role.RoleName == "Owner"
+                              || (ownerRoleId != 0 && cu.RoleId == ownerRoleId)))
+                .Select(cu => cu.CompanyId)
+                .Distinct()
+                .ToArrayAsync();
+        }
     }
 }

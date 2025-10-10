@@ -14,6 +14,8 @@ public partial class Order
     public string OrderStatus { get; set; } = null!;
 
     // ------- الحقول الجديدة -------
+
+    public string? CoverLetter { get; set; }
     public DateTimeOffset? InterviewAt { get; set; }
     public string? Note { get; set; }
     public DateTimeOffset? HiredAt { get; set; }

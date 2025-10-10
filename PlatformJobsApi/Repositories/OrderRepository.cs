@@ -12,9 +12,8 @@ public class OrderRepository : IOrderRepository
     public OrderRepository(PlatformJobsContext db) => _db = db;
 
     // -------- إنشاء --------
-    public async Task<Order> AddOrderUniqueAsync(int userId, int jobId, string? resumePath)
+    public async Task<Order> AddOrderUniqueAsync(int userId, int jobId, string? resumePath, string? coverLetter)
     {
-        // فحص فريد (يتماشى مع UX_Orders_User_Job)
         var existing = await _db.Orders
             .AsNoTracking()
             .FirstOrDefaultAsync(o => o.UserId == userId && o.JobId == jobId);
@@ -31,10 +30,11 @@ public class OrderRepository : IOrderRepository
         {
             UserId = userId,
             JobId = job.JobId,
-            CompanyId = job.CompanyId,         // تعبئة تلقائية
+            CompanyId = job.CompanyId,
             ResumePath = resumePath,
+            CoverLetter = coverLetter,                
             SubmittedAt = DateTimeOffset.UtcNow,
-            OrderStatus = "Submitted"
+            OrderStatus = OrderStatuses.Submitted     
         };
 
         _db.Orders.Add(order);
@@ -94,6 +94,7 @@ public class OrderRepository : IOrderRepository
                 ResumePath = o.ResumePath,
                 SubmittedAt = o.SubmittedAt,
                 OrderStatus = o.OrderStatus,
+                CoverLetter = o.CoverLetter,
                 InterviewAt = o.InterviewAt,
                 Note = o.Note,
                 HiredAt = o.HiredAt,
@@ -115,6 +116,7 @@ public class OrderRepository : IOrderRepository
              JobId = o.JobId,
              UserId = o.UserId,
              JobTitle = o.Job.Title,
+             CoverLetter = o.CoverLetter,
              ApplicantFullName = o.User.FullName ?? "",
              ResumePath = o.ResumePath,
              SubmittedAt = o.SubmittedAt,
@@ -136,6 +138,7 @@ public class OrderRepository : IOrderRepository
               JobTitle = o.Job.Title,
               ApplicantFullName = o.User.FullName ?? "",
               ResumePath = o.ResumePath,
+              CoverLetter = o.CoverLetter,
               SubmittedAt = o.SubmittedAt,
               OrderStatus = o.OrderStatus
           })

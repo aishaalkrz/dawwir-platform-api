@@ -22,5 +22,10 @@ namespace PlatformJobsApi.Repositories.Interfaces
 
         // --- Stats (للعرض في التفاصيل) ---
         Task<(int JobsCount, int TeamCount, double? AvgRating)> GetCompanyStatsAsync(int companyId);
+
+
+
+        Task<bool> IsOwnerOfCompanyAsync(int userId, int companyId);
+        Task<int[]> GetOwnedCompanyIdsAsync(int userId);
     }
 }

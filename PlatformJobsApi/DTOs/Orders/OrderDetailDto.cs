@@ -10,6 +10,8 @@
         public int UserId { get; set; }
         public string ApplicantFullName { get; set; } = null!;
         public string? ResumePath { get; set; }
+
+        public string? CoverLetter { get; set; }
         public DateTimeOffset SubmittedAt { get; set; }   // ← Offset
         public string OrderStatus { get; set; } = null!;
 

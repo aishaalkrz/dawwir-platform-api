@@ -22,27 +22,59 @@ public class OrderService : IOrderService
     // 1) تقديم طلب من مستخدم
     public async Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto)
     {
-        // يمنع التكرار بحسب (UserId, JobId)
+        // امنع التكرار
         if (await _orderRepo.HasAppliedAsync(userId, dto.JobId))
             throw new InvalidOperationException("ALREADY_APPLIED");
 
-        var created = await _orderRepo.AddOrderUniqueAsync(userId, dto.JobId, dto.ResumePath);
+        // جيب الشركة المالكة للوظيفة
+        var job = await _db.Jobs
+            .AsNoTracking()
+            .Where(j => j.JobId == dto.JobId)
+            .Select(j => new { j.JobId, j.CompanyId, j.Title })
+            .FirstOrDefaultAsync()
+            ?? throw new InvalidOperationException("JOB_NOT_FOUND");
 
-        await _notificationService.NotifyJobAppliedAsync(created, actorUserId: userId);
+        // بعد جلب job = { JobId, CompanyId, Title }
+        var isCompanyMember = await _db.CompanyUsers
+            .AnyAsync(cu => cu.CompanyId == job.CompanyId && cu.UserId == userId);
 
-        // إشعار للشركة (اختياري)
-        var detail = await _orderRepo.GetOrderDetailDtoByIdAsync(created.OrderId);
+        if (isCompanyMember)
+            throw new InvalidOperationException("CANNOT_APPLY_TO_OWN_COMPANY");
+
+
+        // أنشئ الطلب (لو ريبوك ما يملأ هذه الحقول)
+        var order = new Order
+        {
+            UserId = userId,
+            JobId = dto.JobId,
+            CompanyId = job.CompanyId,                 // ✅ مهم للشركة
+            ResumePath = dto.ResumePath,
+            CoverLetter = dto.CoverLetter,             // ✅ لا تنساه
+            OrderStatus = OrderStatuses.Submitted,     // أو Status = ...
+            SubmittedAt = DateTimeOffset.UtcNow        // أو CreatedAt = ...
+        };
+
+        await _db.Orders.AddAsync(order);
+        await _db.SaveChangesAsync();
+
+        // أشعار الشركة
+        await _notificationService.NotifyJobAppliedAsync(order, actorUserId: userId);
+
+
+
+        // أرجع DTO
+        var detail = await _orderRepo.GetOrderDetailDtoByIdAsync(order.OrderId);
         return detail ?? new OrderDetailDto
         {
-            OrderId = created.OrderId,
-            JobId = created.JobId,
-            UserId = created.UserId,
-            CompanyId = created.CompanyId,
-            ResumePath = created.ResumePath,
-            SubmittedAt = created.SubmittedAt,
-            OrderStatus = created.OrderStatus,
-            JobTitle = created.Job?.Title ?? "",
-            ApplicantFullName = created.User?.FullName ?? ""
+            OrderId = order.OrderId,
+            JobId = order.JobId,
+            UserId = order.UserId,
+            CompanyId = order.CompanyId,
+            ResumePath = order.ResumePath,
+            SubmittedAt = order.SubmittedAt,
+            OrderStatus = order.OrderStatus,
+            JobTitle = job.Title,
+            ApplicantFullName = await _db.Users.Where(u => u.UserId == userId).Select(u => u.FullName).FirstOrDefaultAsync() ?? ""
         };
     }
 
@@ -188,5 +220,6 @@ public class OrderService : IOrderService
     private Task<Order?> LoadOwnedOrderAsync(int companyId, int orderId) =>
         _db.Orders.FirstOrDefaultAsync(o => o.OrderId == orderId && o.CompanyId == companyId);
 
-
+    public Task<bool> HasAppliedAsync(int userId, int jobId)
+        => _orderRepo.HasAppliedAsync(userId, jobId);
 }
