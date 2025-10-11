@@ -34,6 +34,8 @@ namespace PlatformJobsApi.Services.Interfaces
         Task<bool> IsOwnerOfCompanyAsync(int userId, int companyId);
         Task<int[]> GetOwnedCompanyIdsAsync(int userId);
 
+        Task<int?> GetCompanyApplicationsCountAsync(int companyId);
+
 
 
 

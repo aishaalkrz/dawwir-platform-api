@@ -56,21 +56,17 @@ namespace PlatformJobsApi.Controllers
         public async Task<IActionResult> MarkAsRead(int notificationId)
         {
             if (CurrentUserId == 0) return Unauthorized();
-            await _notifications.MarkAsReadAsync(notificationId);
-            return NoContent();
+            var ok = await _notifications.MarkAsReadAsync(notificationId, CurrentUserId);
+            return ok ? NoContent() : NotFound();
         }
 
-        /// <summary>
-        /// تعيين كل الإشعارات كمقروءة دفعة واحدة.
-        /// </summary>
         [HttpPut("mark-all-read")]
         public async Task<IActionResult> MarkAllAsRead()
         {
             if (CurrentUserId == 0) return Unauthorized();
-            var all = await _notifications.GetUserNotificationsAsync(CurrentUserId, onlyUnread: true);
-            foreach (var n in all)
-                await _notifications.MarkAsReadAsync(n.NotificationId);
+            await _notifications.MarkAllAsReadAsync(CurrentUserId);
             return NoContent();
         }
+
     }
 }

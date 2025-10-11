@@ -219,5 +219,15 @@ namespace PlatformJobsApi.Controllers
             catch (ArgumentException ex) { return BadRequest(ApiResponse<CompanyDetailDto>.Fail(ex.Message)); }
             catch (UnauthorizedAccessException) { return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<CompanyDetailDto>.Fail("Forbidden")); }
         }
+
+        [HttpGet("{companyId:int}/applications/count")]
+        [Authorize(Policy = "CompanyManagerOnly")]
+        public async Task<ActionResult<ApiResponse<int>>> GetCompanyApplicationsCount(int companyId)
+        {
+            var count = await _companyService.GetCompanyApplicationsCountAsync(companyId);
+            if (count is null)
+                return NotFound(ApiResponse<int>.Fail("Company not found"));
+            return Ok(ApiResponse<int>.Ok(count.Value));
+        }
     }
 }

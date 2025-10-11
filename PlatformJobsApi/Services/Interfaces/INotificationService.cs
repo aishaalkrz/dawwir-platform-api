@@ -8,6 +8,7 @@ namespace PlatformJobsApi.Services.Interfaces
         Task NotifyApplicationStatusChangedAsync(Order order, string newStatus, int actorUserId);
 
         Task<List<Notification>> GetUserNotificationsAsync(int userId, bool onlyUnread = false);
-        Task MarkAsReadAsync(int notificationId);
+        Task<bool> MarkAsReadAsync(int notificationId, int userId);
+        Task<int> MarkAllAsReadAsync(int userId);
     }
 }

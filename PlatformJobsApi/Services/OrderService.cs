@@ -26,23 +26,18 @@ public class OrderService : IOrderService
     // ==============================
     public async Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto)
     {
-        // منع التكرار
         if (await _orderRepo.HasAppliedAsync(userId, dto.JobId))
             throw new InvalidOperationException("ALREADY_APPLIED");
 
-        // جلب الوظيفة + الشركة
-        var job = await _db.Jobs
-            .AsNoTracking()
+        var job = await _db.Jobs.AsNoTracking()
             .Where(j => j.JobId == dto.JobId)
             .Select(j => new { j.JobId, j.CompanyId, j.Title })
             .FirstOrDefaultAsync()
             ?? throw new InvalidOperationException("JOB_NOT_FOUND");
 
-        // منع التقديم على شركة المستخدم
         var isMember = await _db.CompanyUsers.AnyAsync(cu => cu.CompanyId == job.CompanyId && cu.UserId == userId);
         if (isMember) throw new InvalidOperationException("CANNOT_APPLY_TO_OWN_COMPANY");
 
-        // ✨ مهم: تعبئة CompanyId
         var order = new Order
         {
             JobId = job.JobId,
@@ -55,7 +50,18 @@ public class OrderService : IOrderService
         };
 
         _db.Orders.Add(order);
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(); // ← مهم قبل إشعار الشركة ليكون عندنا OrderId
+
+        // ✅ إشعار الشركة بوجود طلب جديد + بث SignalR إلى مجموعة company:{companyId}
+        try
+        {
+            await _notificationService.NotifyJobAppliedAsync(order, userId);
+        }
+        catch (Exception ex)
+        {
+            // لا تكسر إنشاء الطلب بسبب الإشعارات؛ سجل فقط إن أردت
+            // _logger.LogError(ex, "NotifyJobApplied failed for order {OrderId}", order.OrderId);
+        }
 
         return new OrderDetailDto
         {

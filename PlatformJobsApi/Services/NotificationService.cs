@@ -11,10 +11,11 @@ using System.Globalization;
 namespace PlatformJobsApi.Services
 {
     /// <summary>
-    /// خدمة إشعارات تعتمد على جدول Notifications.
-    /// تُنشئ إشعارًا للشركة عند تقديم الطلب،
-    /// وتُشعر المستخدم عند تغيير حالة طلبه (UnderReview/Interview/Rejected/Hired)،
-    /// كما تبثّ الإشعارات فوريًا عبر SignalR.
+    /// خدمة الإشعارات:
+    /// - إشعار الشركة عند تقديم طلب جديد (JobApplied) مع بثّ فوري لمجموعة الشركة.
+    /// - إشعار المتقدّم عند تغيير حالة طلبه (UnderReview/Interview/Rejected/Hired) مع بثّ فوري لمجموعة المستخدم.
+    /// - إدارة قراءة الإشعارات (MarkAsRead/MarkAllAsRead) مع تحقّق الملكية (WHERE UserId = @userId).
+    /// - إمكانيّة جلب إشعارات المستخدم (مع onlyUnread).
     /// </summary>
     public class NotificationService : INotificationService
     {
@@ -23,9 +24,9 @@ namespace PlatformJobsApi.Services
         private readonly ICompanyUserRepository _companyUserRepo;
         private readonly IHubContext<NotificationsHub> _hub;
 
-        // الأدوار المستقبِلة لإشعار "وصل طلب جديد"
+        // الأدوار داخل الشركة التي تستقبل إشعار "وصول طلب جديد"
         private static readonly HashSet<string> CompanyRecipientRoles =
-            new(StringComparer.OrdinalIgnoreCase) { "Owner" /* أضف HR/Recruiter إن رغبت */ };
+            new(StringComparer.OrdinalIgnoreCase) { "Owner" /* أضف HR/Recruiter/Admin/Manager إن أردت */ };
 
         public NotificationService(
             PlatformJobsContext db,
@@ -39,12 +40,10 @@ namespace PlatformJobsApi.Services
             _hub = hub;
         }
 
-        /// <summary>
-        /// إشعار الشركة بوصول طلب جديد من مستخدم.
-        /// يُحفَظ في الجدول ويُبَثّ إلى مجموعة company:{companyId}.
-        /// </summary>
+        // =============================== إشعار الشركة عند تقديم طلب ===============================
         public async Task NotifyJobAppliedAsync(Order order, int actorUserId)
         {
+            // جلب معلومات الوظيفة
             var job = await _db.Jobs.AsNoTracking()
                 .Where(j => j.JobId == order.JobId)
                 .Select(j => new { j.JobId, j.Title, j.CompanyId })
@@ -52,12 +51,13 @@ namespace PlatformJobsApi.Services
 
             if (job is null) return;
 
+            // اسم المتقدّم
             var applicantName = await _db.Users.AsNoTracking()
                 .Where(u => u.UserId == order.UserId)
                 .Select(u => u.FullName)
                 .FirstOrDefaultAsync() ?? $"المستخدم #{order.UserId}";
 
-            // من تُرسل لهم إشعارات الشركة
+            // المستلمون داخل الشركة بحسب الأدوار المحددة
             var recipients = await _companyUserRepo
                 .QueryCompanyUsers(job.CompanyId)
                 .Where(cu => CompanyRecipientRoles.Contains(cu.Role.RoleName))
@@ -65,33 +65,8 @@ namespace PlatformJobsApi.Services
                 .Distinct()
                 .ToListAsync();
 
-            if (recipients.Count == 0) return;
-
-            // نص إشعار الشركة
-            var message = $"قام {applicantName} بالتقديم على وظيفة \"{job.Title}\" (رقم الطلب {order.OrderId}).";
-            var now = DateTime.UtcNow;
-
-            var rows = recipients.Select(uid => new Notification
-            {
-                UserId = uid,
-                NotificationType = NotificationTypes.JobApplied,
-                Message = message,
-                IsRead = false,
-                SentAt = now,
-
-                // حقول إضافية خفيفة
-                ActorUserId = order.UserId,   // صاحب الحدث الحقيقي هو المتقدّم
-                ActorName = applicantName,
-                JobId = job.JobId,
-                JobTitle = job.Title,
-                OrderId = order.OrderId,
-                CompanyId = job.CompanyId
-            }).ToList();
-
-            await _notifRepo.AddRangeAsync(rows);
-
-            // بثّ فوري لواجهة مسؤولي الشركة
-            var payload = new
+            // الحمولة التي ستُبثّ (حتى لو ما حفظنا صفوف)
+            object payload = new
             {
                 companyId = job.CompanyId,
                 orderId = order.OrderId,
@@ -99,17 +74,50 @@ namespace PlatformJobsApi.Services
                 applicantName,
                 jobId = job.JobId,
                 jobTitle = job.Title,
-                notifIds = rows.Select(r => r.NotificationId).ToArray()
+                notifIds = Array.Empty<int>()
             };
 
+            // حفظ إشعارات لكل مستلم (إن وُجدوا)
+            if (recipients.Count > 0)
+            {
+                var now = DateTime.UtcNow;
+                var rows = recipients.Select(uid => new Notification
+                {
+                    UserId = uid,
+                    NotificationType = NotificationTypes.JobApplied,
+                    Message = $"{applicantName} تقدّم لوظيفة \"{job.Title}\" (طلب #{order.OrderId}).",
+                    IsRead = false,
+                    SentAt = now,
+
+                    ActorUserId = order.UserId,
+                    ActorName = applicantName,
+
+                    JobId = job.JobId,
+                    JobTitle = job.Title,
+                    OrderId = order.OrderId,
+                    CompanyId = job.CompanyId
+                }).ToList();
+
+                await _notifRepo.AddRangeAsync(rows);
+
+                payload = new
+                {
+                    companyId = job.CompanyId,
+                    orderId = order.OrderId,
+                    applicantUserId = order.UserId,
+                    applicantName,
+                    jobId = job.JobId,
+                    jobTitle = job.Title,
+                    notifIds = rows.Select(r => r.NotificationId).ToArray()
+                };
+            }
+
+            // بثّ فوري لمجموعة الشركة
             await _hub.Clients.Group($"company:{job.CompanyId}")
                 .SendAsync("NewOrderSubmitted", payload);
         }
 
-        /// <summary>
-        /// إشعار المتقدّم بتغيير حالة طلبه. لو الحالة "Interview" ونملك موعدًا، تُضاف تفاصيل الموعد.
-        /// ثم البثّ إلى مجموعة user:{userId}.
-        /// </summary>
+        // =============================== إشعار المتقدم بتغيير حالة طلبه ===============================
         public async Task NotifyApplicationStatusChangedAsync(Order order, string newStatus, int actorUserId)
         {
             var job = await _db.Jobs.AsNoTracking()
@@ -121,14 +129,14 @@ namespace PlatformJobsApi.Services
             var companyId = job?.CompanyId ?? order.CompanyId;
 
             var companyName = await _db.Companies.AsNoTracking()
-              .Where(c => c.CompanyId == companyId)
-              .Select(c => c.CompanyName)
-              .FirstOrDefaultAsync();
-
+                .Where(c => c.CompanyId == companyId)
+                .Select(c => c.CompanyName)
+                .FirstOrDefaultAsync();
             companyName = string.IsNullOrWhiteSpace(companyName) ? "الشركة" : companyName;
 
             var message = BuildApplicantMessageAr(companyName, jobTitle, newStatus, order.InterviewAt);
 
+            // حفظ إشعار واحد للمستخدم المتقدّم
             var notif = new Notification
             {
                 UserId = order.UserId,
@@ -137,8 +145,9 @@ namespace PlatformJobsApi.Services
                 IsRead = false,
                 SentAt = DateTime.UtcNow,
 
-                ActorUserId = actorUserId, // للاحتفاظ بمن نفّذ الإجراء (للتدقيق)
-                ActorName = companyName, // ✅ المهم: يظهر للمتقدّم اسم الشركة
+                ActorUserId = actorUserId, // منفّذ التغيير (للتدقيق)
+                ActorName = companyName,   // يظهر للمتقدّم
+
                 JobId = order.JobId,
                 JobTitle = jobTitle,
                 OrderId = order.OrderId,
@@ -201,13 +210,35 @@ namespace PlatformJobsApi.Services
             }
         }
 
+        // =============================== قراءة وإدارة الإشعارات ===============================
         public Task<List<Notification>> GetUserNotificationsAsync(int userId, bool onlyUnread = false)
             => _notifRepo.GetUserNotificationsAsync(userId, onlyUnread);
 
-        public Task MarkAsReadAsync(int notificationId)
-            => _notifRepo.MarkAsReadAsync(notificationId);
+        /// <summary>
+        /// يعلّم إشعارًا واحدًا كمقروء بشرط أن يكون مملوكًا لنفس المستخدم.
+        /// يُعيد true إذا تم التعديل، false إذا لم يُعثر عليه أو هو مقروء مسبقًا/لا يخصّ المستخدم.
+        /// </summary>
+        public async Task<bool> MarkAsReadAsync(int notificationId, int userId)
+        {
+            // إن كانت لديك دالة في الـ Repo بنفس التوقيع، استعملها بدل EF هنا.
+            var affected = await _db.Notifications
+                .Where(n => n.NotificationId == notificationId && n.UserId == userId && !n.IsRead)
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true));
 
-        // ===== Helpers =====
+            return affected > 0;
+        }
+
+        /// <summary>
+        /// يعلّم جميع إشعارات المستخدم كمقروءة بدفعة واحدة. يعيد عدد الصفوف المعدّلة.
+        /// </summary>
+        public Task<int> MarkAllAsReadAsync(int userId)
+        {
+            return _db.Notifications
+                .Where(n => n.UserId == userId && !n.IsRead)
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true));
+        }
+
+        // =============================== Helpers ===============================
         private static string ChooseType(string status) =>
             status switch
             {
@@ -218,10 +249,10 @@ namespace PlatformJobsApi.Services
                 _ => NotificationTypes.OrderStatusChanged
             };
 
-        // الرسائل العربية للمستخدم (تظهر اسم الشركة)
+        // رسائل عربية للمتقدّم؛ استعمل "ar" لتنسيق غريغوري عربي (بدل ar-SA الهجري).
         private static string BuildApplicantMessageAr(string companyName, string jobTitle, string status, DateTimeOffset? interviewAt)
         {
-            var ar = new CultureInfo("ar-SA"); // تنسيق عربي/هجري-سعودي أو استخدم "ar" إن أردت عامّة
+            var ar = new CultureInfo("ar"); // أو "ar-EG" حسب تفضيلك
             return status switch
             {
                 OrderStatuses.UnderReview =>

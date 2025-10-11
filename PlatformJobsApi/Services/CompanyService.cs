@@ -520,6 +520,11 @@ namespace PlatformJobsApi.Services
         public Task<int[]> GetOwnedCompanyIdsAsync(int userId)
             => _companyRepository.GetOwnedCompanyIdsAsync(userId);
 
+        public async Task<int?> GetCompanyApplicationsCountAsync(int companyId)
+        {
+            return await _companyRepository.GetCompanyApplicationsCountAsync(companyId);
+        }
+
     }
 
 

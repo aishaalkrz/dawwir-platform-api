@@ -155,5 +155,19 @@ namespace PlatformJobsApi.Repositories
                 .Distinct()
                 .ToArrayAsync();
         }
+
+        public async Task<int?> GetCompanyApplicationsCountAsync(int companyId)
+        {
+            // تأكد من وجود الشركة
+            var exists = await _context.Companies.AnyAsync(c => c.CompanyId == companyId);
+            if (!exists) return null;
+
+            // حساب عدد الطلبات من جميع الوظائف التابعة للشركة
+            var count = await _context.Orders
+                .Where(jo => jo.Job.CompanyId == companyId)
+                .CountAsync();
+
+            return count;
+        }
     }
 }
