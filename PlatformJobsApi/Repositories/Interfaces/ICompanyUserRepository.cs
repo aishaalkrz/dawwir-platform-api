@@ -24,6 +24,9 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task<IReadOnlyList<int>> GetCompaniesWhereUserIsSoleOwnerAsync(int userId);
 
 
+        Task<int?> GetRoleIdByNameAsync(string roleName);
+        Task<bool> IsUserInCompanyAsync(int companyId, int userId);
+
 
 
 

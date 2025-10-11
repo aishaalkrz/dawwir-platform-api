@@ -164,6 +164,19 @@ namespace PlatformJobsApi.Repositories
 
             return await q.ToListAsync();
         }
+        public async Task<int?> GetRoleIdByNameAsync(string roleName)
+        {
+            return await _context.Roles
+                .Where(r => r.RoleName == roleName)
+                .Select(r => (int?)r.RoleId)
+                .FirstOrDefaultAsync();
+        }
+
+        public async Task<bool> IsUserInCompanyAsync(int companyId, int userId)
+        {
+            return await _context.CompanyUsers
+                .AnyAsync(cu => cu.CompanyId == companyId && cu.UserId == userId);
+        }
 
 
     }

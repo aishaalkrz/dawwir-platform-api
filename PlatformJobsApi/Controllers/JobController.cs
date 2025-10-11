@@ -37,6 +37,7 @@ namespace PlatformJobsApi.Controllers
 
         // ===== Create =====
         [HttpPost("{companyId}")]
+        [Authorize(Policy = "CompanyManagerOnly")] // ⬅️ يتطلب صلاحية إدارة الشركة
         public async Task<IActionResult> CreateJob(int companyId, [FromBody] CreateJobRequestDto dto)
         {
             try
@@ -77,6 +78,7 @@ namespace PlatformJobsApi.Controllers
 
             return Ok(ApiResponse<PagedResult<JobSummaryDto>>.Ok(result));
         }
+
         [HttpGet("{jobId}")]
         [AllowAnonymous]
         public async Task<IActionResult> GetJobById(int jobId)
@@ -92,9 +94,9 @@ namespace PlatformJobsApi.Controllers
             return Ok(ApiResponse<JobDetailDto>.Ok(job));
         }
 
-
         // ===== Update =====
         [HttpPut("{jobId}")]
+        [Authorize(Policy = "CompanyManagerOnly")] // ⬅️ يتطلب صلاحية إدارة الشركة (تأكد أن البوليسي يعرف الشركة من jobId)
         public async Task<IActionResult> UpdateJob(int jobId, [FromBody] UpdateJobRequestDto dto)
         {
             if (!ModelState.IsValid)
@@ -121,6 +123,7 @@ namespace PlatformJobsApi.Controllers
 
         // ===== Delete =====
         [HttpDelete("{jobId}")]
+        [Authorize(Policy = "CompanyManagerOnly")] // ⬅️
         public async Task<IActionResult> DeleteJob(int jobId)
         {
             var uid = GetCurrentUserId();
@@ -142,6 +145,7 @@ namespace PlatformJobsApi.Controllers
 
         // ===== Update Status =====
         [HttpPatch("{jobId}/status")]
+        [Authorize(Policy = "CompanyManagerOnly")] // ⬅️
         public async Task<IActionResult> UpdateJobStatus(int jobId, [FromBody] UpdateJobStatusDto dto)
         {
             var uid = GetCurrentUserId();
@@ -188,7 +192,6 @@ namespace PlatformJobsApi.Controllers
 
             return Ok(ApiResponse<List<JobSummaryDto>>.Ok(jobs));
         }
-
 
         // ===== Save / Unsave (DB) =====
         [HttpPost("{jobId}/save")]

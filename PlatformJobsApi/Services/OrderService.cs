@@ -9,24 +9,28 @@ public class OrderService : IOrderService
 {
     private readonly IOrderRepository _orderRepo;
     private readonly PlatformJobsContext _db;
-
     private readonly INotificationService _notificationService;
 
-    public OrderService(IOrderRepository orderRepo, PlatformJobsContext db, INotificationService notificationService)
+    public OrderService(
+        IOrderRepository orderRepo,
+        PlatformJobsContext db,
+        INotificationService notificationService)
     {
         _orderRepo = orderRepo;
         _db = db;
         _notificationService = notificationService;
     }
 
+    // ==============================
     // 1) تقديم طلب من مستخدم
+    // ==============================
     public async Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto)
     {
-        // امنع التكرار
+        // منع التكرار
         if (await _orderRepo.HasAppliedAsync(userId, dto.JobId))
             throw new InvalidOperationException("ALREADY_APPLIED");
 
-        // جيب الشركة المالكة للوظيفة
+        // جلب الوظيفة + الشركة
         var job = await _db.Jobs
             .AsNoTracking()
             .Where(j => j.JobId == dto.JobId)
@@ -34,51 +38,41 @@ public class OrderService : IOrderService
             .FirstOrDefaultAsync()
             ?? throw new InvalidOperationException("JOB_NOT_FOUND");
 
-        // بعد جلب job = { JobId, CompanyId, Title }
-        var isCompanyMember = await _db.CompanyUsers
-            .AnyAsync(cu => cu.CompanyId == job.CompanyId && cu.UserId == userId);
+        // منع التقديم على شركة المستخدم
+        var isMember = await _db.CompanyUsers.AnyAsync(cu => cu.CompanyId == job.CompanyId && cu.UserId == userId);
+        if (isMember) throw new InvalidOperationException("CANNOT_APPLY_TO_OWN_COMPANY");
 
-        if (isCompanyMember)
-            throw new InvalidOperationException("CANNOT_APPLY_TO_OWN_COMPANY");
-
-
-        // أنشئ الطلب (لو ريبوك ما يملأ هذه الحقول)
+        // ✨ مهم: تعبئة CompanyId
         var order = new Order
         {
+            JobId = job.JobId,
+            CompanyId = job.CompanyId,
             UserId = userId,
-            JobId = dto.JobId,
-            CompanyId = job.CompanyId,                 // ✅ مهم للشركة
             ResumePath = dto.ResumePath,
-            CoverLetter = dto.CoverLetter,             // ✅ لا تنساه
-            OrderStatus = OrderStatuses.Submitted,     // أو Status = ...
-            SubmittedAt = DateTimeOffset.UtcNow        // أو CreatedAt = ...
+            CoverLetter = dto.CoverLetter,
+            OrderStatus = OrderStatuses.Submitted,
+            SubmittedAt = DateTime.UtcNow
         };
 
-        await _db.Orders.AddAsync(order);
+        _db.Orders.Add(order);
         await _db.SaveChangesAsync();
 
-        // أشعار الشركة
-        await _notificationService.NotifyJobAppliedAsync(order, actorUserId: userId);
-
-
-
-        // أرجع DTO
-        var detail = await _orderRepo.GetOrderDetailDtoByIdAsync(order.OrderId);
-        return detail ?? new OrderDetailDto
+        return new OrderDetailDto
         {
             OrderId = order.OrderId,
             JobId = order.JobId,
-            UserId = order.UserId,
             CompanyId = order.CompanyId,
-            ResumePath = order.ResumePath,
-            SubmittedAt = order.SubmittedAt,
             OrderStatus = order.OrderStatus,
+            SubmittedAt = order.SubmittedAt,
             JobTitle = job.Title,
-            ApplicantFullName = await _db.Users.Where(u => u.UserId == userId).Select(u => u.FullName).FirstOrDefaultAsync() ?? ""
+            ResumePath = order.ResumePath,
+            CoverLetter = order.CoverLetter
         };
     }
 
+    // ==============================
     // 2) قراءات
+    // ==============================
     public Task<OrderDetailDto?> GetOrderDetailAsync(int orderId) =>
         _orderRepo.GetOrderDetailDtoByIdAsync(orderId);
 
@@ -87,6 +81,10 @@ public class OrderService : IOrderService
 
     public Task<List<OrderSummaryDto>> GetCompanySummariesAsync(int companyId, string? status = null) =>
         _orderRepo.GetCompanyOrderSummariesAsync(companyId, status);
+
+    // ==============================
+    // 3) تغيير الحالة + إشعارات
+    // ==============================
     public async Task<bool> SetUnderReviewAsync(int companyId, int orderId, int actorUserId, string? note = null)
     {
         var order = await LoadOwnedOrderAsync(companyId, orderId);
@@ -96,7 +94,6 @@ public class OrderService : IOrderService
         if (note is not null) order.Note = note;
         await _db.SaveChangesAsync();
 
-        // 🔔 إشعار المتقدّم
         await _notificationService.NotifyApplicationStatusChangedAsync(order, OrderStatuses.UnderReview, actorUserId);
         return true;
     }
@@ -106,33 +103,75 @@ public class OrderService : IOrderService
         var order = await LoadOwnedOrderAsync(companyId, orderId);
         if (order == null) return false;
 
-        order.InterviewAt = interviewAt;
+        order.InterviewAt = interviewAt; // مخزّن كـ UTC/Offset بحسب نوع العمود
         if (!string.IsNullOrWhiteSpace(note)) order.Note = note;
         order.OrderStatus = OrderStatuses.Interview;
         await _db.SaveChangesAsync();
 
-        // 🔔 إشعار المتقدّم (يتضمن الموعد)
         await _notificationService.NotifyApplicationStatusChangedAsync(order, OrderStatuses.Interview, actorUserId);
         return true;
     }
 
     public async Task<bool> MarkHiredAsync(int companyId, int orderId, int actorUserId, int hiredForJobId, string? note = null)
     {
+        // نجعل التحديثات الذرّية قدر الإمكان
+        await using var tx = await _db.Database.BeginTransactionAsync();
+
         var order = await LoadOwnedOrderAsync(companyId, orderId);
         if (order == null) return false;
 
+        // تحقق أن الوظيفة التي سيوظَّف عليها تنتمي لنفس الشركة
         var hiredJob = await _db.Jobs.AsNoTracking().FirstOrDefaultAsync(j => j.JobId == hiredForJobId);
         if (hiredJob == null || hiredJob.CompanyId != companyId)
             throw new InvalidOperationException("Hired job not found or belongs to another company.");
 
-        order.HiredForJobId = hiredForJobId;
+        // 1) تحديث حالة الطلب
+        order.HiredForJobId = hiredForJobId; // إن وُجد هذا الحقل في الـ Order
         order.HiredAt = DateTimeOffset.UtcNow;
         if (!string.IsNullOrWhiteSpace(note)) order.Note = note;
         order.OrderStatus = OrderStatuses.Hired;
+
         await _db.SaveChangesAsync();
 
-        // 🔔 إشعار المتقدّم بالقبول
+        // 2) إضافة المستخدم إلى فريق الشركة إن لم يكن عضوًا
+        var alreadyMember = await _db.CompanyUsers
+            .AnyAsync(cu => cu.CompanyId == companyId && cu.UserId == order.UserId);
+
+        if (!alreadyMember)
+        {
+            // نحاول الحصول على دور "Employee"
+            var roleId = await _db.Roles
+                .Where(r =>  r.RoleName == "Employee")
+                .Select(r => (int?)r.RoleId)
+                .FirstOrDefaultAsync();
+
+            if (roleId is null)
+            {
+                // fallback: أول دور متاح للشركة
+                roleId = await _db.Roles
+                    .OrderBy(r => r.RoleId)
+                    .Select(r => (int?)r.RoleId)
+                    .FirstOrDefaultAsync();
+
+                if (roleId is null)
+                    throw new InvalidOperationException("NO_COMPANY_ROLE_DEFINED");
+            }
+
+            var cu = new CompanyUser
+            {
+                CompanyId = companyId,
+                UserId = order.UserId,
+                RoleId = roleId.Value,
+            };
+
+            _db.CompanyUsers.Add(cu);
+            await _db.SaveChangesAsync();
+        }
+
+        // 3) إشعار المتقدّم
         await _notificationService.NotifyApplicationStatusChangedAsync(order, OrderStatuses.Hired, actorUserId);
+
+        await tx.CommitAsync();
         return true;
     }
 
@@ -145,11 +184,9 @@ public class OrderService : IOrderService
         if (!string.IsNullOrWhiteSpace(note)) order.Note = note;
         await _db.SaveChangesAsync();
 
-        // 🔔 إشعار المتقدّم بالرفض
         await _notificationService.NotifyApplicationStatusChangedAsync(order, OrderStatuses.Rejected, actorUserId);
         return true;
     }
-
 
     public async Task<bool> UpdateNoteAsync(int companyId, int orderId, string? note)
     {
@@ -161,21 +198,26 @@ public class OrderService : IOrderService
         return true;
     }
 
+    // ==============================
     // 4) حذف طلب يخصّ المستخدم نفسه
+    // ==============================
     public Task<bool> DeleteOwnOrderAsync(int userId, int orderId) =>
         _orderRepo.DeleteOrderAsync(userId, orderId);
 
+    // ==============================
     // 5) إحصائيات
+    // ==============================
     public async Task<UserOrderStatsDto> GetUserStatsAsync(int userId)
     {
         var q = await _db.Orders.AsNoTracking()
-                    .Where(o => o.UserId == userId)
-                    .GroupBy(o => o.OrderStatus)
-                    .Select(g => new { g.Key, Count = g.Count() })
-                    .ToListAsync();
+            .Where(o => o.UserId == userId)
+            .GroupBy(o => o.OrderStatus)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToListAsync();
 
         int submitted = 0, under = 0, interview = 0, rejected = 0, hired = 0;
         int total = 0;
+
         foreach (var x in q)
         {
             total += x.Count;
@@ -194,13 +236,14 @@ public class OrderService : IOrderService
     public async Task<CompanyOrderStatsDto> GetCompanyStatsAsync(int companyId)
     {
         var q = await _db.Orders.AsNoTracking()
-                    .Where(o => o.CompanyId == companyId)
-                    .GroupBy(o => o.OrderStatus)
-                    .Select(g => new { g.Key, Count = g.Count() })
-                    .ToListAsync();
+            .Where(o => o.CompanyId == companyId)
+            .GroupBy(o => o.OrderStatus)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToListAsync();
 
         int submitted = 0, under = 0, interview = 0, rejected = 0, hired = 0;
         int total = 0;
+
         foreach (var x in q)
         {
             total += x.Count;
@@ -216,10 +259,12 @@ public class OrderService : IOrderService
         return new CompanyOrderStatsDto(total, submitted, under, interview, rejected, hired);
     }
 
-    // ===== Helpers =====
+    // ==============================
+    // Helpers
+    // ==============================
     private Task<Order?> LoadOwnedOrderAsync(int companyId, int orderId) =>
         _db.Orders.FirstOrDefaultAsync(o => o.OrderId == orderId && o.CompanyId == companyId);
 
-    public Task<bool> HasAppliedAsync(int userId, int jobId)
-        => _orderRepo.HasAppliedAsync(userId, jobId);
+    public Task<bool> HasAppliedAsync(int userId, int jobId) =>
+        _orderRepo.HasAppliedAsync(userId, jobId);
 }

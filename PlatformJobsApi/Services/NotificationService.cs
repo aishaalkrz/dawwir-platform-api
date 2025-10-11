@@ -1,61 +1,74 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Orders;
+using PlatformJobsApi.Hubs;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services.Interfaces;
+using System.Globalization;
 
 namespace PlatformJobsApi.Services
 {
     /// <summary>
     /// خدمة إشعارات تعتمد على جدول Notifications.
-    /// تُنشئ إشعار للشركة عند تقديم الطلب،
-    /// وتُشعر المستخدم عند تغيير حالة طلبه (UnderReview/Interview/Rejected/Hired).
+    /// تُنشئ إشعارًا للشركة عند تقديم الطلب،
+    /// وتُشعر المستخدم عند تغيير حالة طلبه (UnderReview/Interview/Rejected/Hired)،
+    /// كما تبثّ الإشعارات فوريًا عبر SignalR.
     /// </summary>
     public class NotificationService : INotificationService
     {
         private readonly PlatformJobsContext _db;
         private readonly INotificationRepository _notifRepo;
         private readonly ICompanyUserRepository _companyUserRepo;
+        private readonly IHubContext<NotificationsHub> _hub;
 
         // الأدوار المستقبِلة لإشعار "وصل طلب جديد"
-        private static readonly HashSet<string> CompanyRecipientRoles = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "Owner"
-        };
+        private static readonly HashSet<string> CompanyRecipientRoles =
+            new(StringComparer.OrdinalIgnoreCase) { "Owner" /* أضف HR/Recruiter إن رغبت */ };
 
         public NotificationService(
             PlatformJobsContext db,
             INotificationRepository notifRepo,
-            ICompanyUserRepository companyUserRepo)
+            ICompanyUserRepository companyUserRepo,
+            IHubContext<NotificationsHub> hub)
         {
             _db = db;
             _notifRepo = notifRepo;
             _companyUserRepo = companyUserRepo;
+            _hub = hub;
         }
 
+        /// <summary>
+        /// إشعار الشركة بوصول طلب جديد من مستخدم.
+        /// يُحفَظ في الجدول ويُبَثّ إلى مجموعة company:{companyId}.
+        /// </summary>
         public async Task NotifyJobAppliedAsync(Order order, int actorUserId)
         {
-            var job = await _db.Jobs
+            var job = await _db.Jobs.AsNoTracking()
                 .Where(j => j.JobId == order.JobId)
                 .Select(j => new { j.JobId, j.Title, j.CompanyId })
                 .FirstOrDefaultAsync();
+
             if (job is null) return;
 
-            var applicantName = await _db.Users
+            var applicantName = await _db.Users.AsNoTracking()
                 .Where(u => u.UserId == order.UserId)
                 .Select(u => u.FullName)
-                .FirstOrDefaultAsync() ?? $"User #{order.UserId}";
+                .FirstOrDefaultAsync() ?? $"المستخدم #{order.UserId}";
 
+            // من تُرسل لهم إشعارات الشركة
             var recipients = await _companyUserRepo
                 .QueryCompanyUsers(job.CompanyId)
                 .Where(cu => CompanyRecipientRoles.Contains(cu.Role.RoleName))
                 .Select(cu => cu.UserId)
                 .Distinct()
                 .ToListAsync();
+
             if (recipients.Count == 0) return;
 
-            var message = $"{applicantName} applied for \"{job.Title}\" (Order #{order.OrderId}).";
+            // نص إشعار الشركة
+            var message = $"قام {applicantName} بالتقديم على وظيفة \"{job.Title}\" (رقم الطلب {order.OrderId}).";
             var now = DateTime.UtcNow;
 
             var rows = recipients.Select(uid => new Notification
@@ -66,51 +79,127 @@ namespace PlatformJobsApi.Services
                 IsRead = false,
                 SentAt = now,
 
-                // ✅ الحقول الخفيفة
-                ActorUserId = order.UserId,
+                // حقول إضافية خفيفة
+                ActorUserId = order.UserId,   // صاحب الحدث الحقيقي هو المتقدّم
                 ActorName = applicantName,
                 JobId = job.JobId,
                 JobTitle = job.Title,
                 OrderId = order.OrderId,
                 CompanyId = job.CompanyId
-            });
+            }).ToList();
 
             await _notifRepo.AddRangeAsync(rows);
+
+            // بثّ فوري لواجهة مسؤولي الشركة
+            var payload = new
+            {
+                companyId = job.CompanyId,
+                orderId = order.OrderId,
+                applicantUserId = order.UserId,
+                applicantName,
+                jobId = job.JobId,
+                jobTitle = job.Title,
+                notifIds = rows.Select(r => r.NotificationId).ToArray()
+            };
+
+            await _hub.Clients.Group($"company:{job.CompanyId}")
+                .SendAsync("NewOrderSubmitted", payload);
         }
 
         /// <summary>
-        /// إشعار المتقدّم بتغيير حالة طلبه. لو الحالة "Interview" ونملك موعدًا، تُضاف تفاصيل الموعد للرسالة.
+        /// إشعار المتقدّم بتغيير حالة طلبه. لو الحالة "Interview" ونملك موعدًا، تُضاف تفاصيل الموعد.
+        /// ثم البثّ إلى مجموعة user:{userId}.
         /// </summary>
         public async Task NotifyApplicationStatusChangedAsync(Order order, string newStatus, int actorUserId)
         {
-            var jobTitle = await _db.Jobs
+            var job = await _db.Jobs.AsNoTracking()
                 .Where(j => j.JobId == order.JobId)
-                .Select(j => j.Title)
-                .FirstOrDefaultAsync() ?? $"Job #{order.JobId}";
-
-            var actorName = await _db.Users
-                .Where(u => u.UserId == actorUserId)
-                .Select(u => u.FullName)
+                .Select(j => new { j.JobId, j.Title, j.CompanyId })
                 .FirstOrDefaultAsync();
 
-            await _notifRepo.AddAsync(new Notification
+            var jobTitle = job?.Title ?? $"وظيفة #{order.JobId}";
+            var companyId = job?.CompanyId ?? order.CompanyId;
+
+            var companyName = await _db.Companies.AsNoTracking()
+              .Where(c => c.CompanyId == companyId)
+              .Select(c => c.CompanyName)
+              .FirstOrDefaultAsync();
+
+            companyName = string.IsNullOrWhiteSpace(companyName) ? "الشركة" : companyName;
+
+            var message = BuildApplicantMessageAr(companyName, jobTitle, newStatus, order.InterviewAt);
+
+            var notif = new Notification
             {
                 UserId = order.UserId,
                 NotificationType = ChooseType(newStatus),
-                Message = BuildApplicantMessage(jobTitle, newStatus, order.InterviewAt),
+                Message = message,
                 IsRead = false,
                 SentAt = DateTime.UtcNow,
 
-                // ✅ الحقول الخفيفة
-                ActorUserId = actorUserId,
-                ActorName = actorName,
+                ActorUserId = actorUserId, // للاحتفاظ بمن نفّذ الإجراء (للتدقيق)
+                ActorName = companyName, // ✅ المهم: يظهر للمتقدّم اسم الشركة
                 JobId = order.JobId,
                 JobTitle = jobTitle,
                 OrderId = order.OrderId,
-                CompanyId = order.CompanyId
-            });
-        }
+                CompanyId = companyId
+            };
 
+            await _notifRepo.AddAsync(notif);
+
+            // بثّ فوري للمستخدم
+            var userGroup = $"user:{order.UserId}";
+            switch (newStatus)
+            {
+                case OrderStatuses.UnderReview:
+                    await _hub.Clients.Group(userGroup).SendAsync("OrderUnderReview", new
+                    {
+                        orderId = order.OrderId,
+                        note = (string?)null,
+                        notifId = notif.NotificationId
+                    });
+                    break;
+
+                case OrderStatuses.Interview:
+                    await _hub.Clients.Group(userGroup).SendAsync("InterviewScheduled", new
+                    {
+                        orderId = order.OrderId,
+                        interviewAt = order.InterviewAt?.UtcDateTime,
+                        note = (string?)null,
+                        notifId = notif.NotificationId
+                    });
+                    break;
+
+                case OrderStatuses.Rejected:
+                    await _hub.Clients.Group(userGroup).SendAsync("OrderRejected", new
+                    {
+                        orderId = order.OrderId,
+                        note = (string?)null,
+                        notifId = notif.NotificationId
+                    });
+                    break;
+
+                case OrderStatuses.Hired:
+                    await _hub.Clients.Group(userGroup).SendAsync("OrderHired", new
+                    {
+                        orderId = order.OrderId,
+                        companyId = companyId,
+                        jobId = order.JobId,
+                        note = (string?)null,
+                        notifId = notif.NotificationId
+                    });
+                    break;
+
+                default:
+                    await _hub.Clients.Group(userGroup).SendAsync("OrderStatusChanged", new
+                    {
+                        orderId = order.OrderId,
+                        status = newStatus,
+                        notifId = notif.NotificationId
+                    });
+                    break;
+            }
+        }
 
         public Task<List<Notification>> GetUserNotificationsAsync(int userId, bool onlyUnread = false)
             => _notifRepo.GetUserNotificationsAsync(userId, onlyUnread);
@@ -122,28 +211,39 @@ namespace PlatformJobsApi.Services
         private static string ChooseType(string status) =>
             status switch
             {
+                OrderStatuses.UnderReview => NotificationTypes.UnderReview,
                 OrderStatuses.Interview => NotificationTypes.InterviewScheduled,
+                OrderStatuses.Rejected => NotificationTypes.Rejected,
+                OrderStatuses.Hired => NotificationTypes.Hired,
                 _ => NotificationTypes.OrderStatusChanged
             };
 
-        private static string BuildApplicantMessage(string jobTitle, string status, DateTimeOffset? interviewAt)
+        // الرسائل العربية للمستخدم (تظهر اسم الشركة)
+        private static string BuildApplicantMessageAr(string companyName, string jobTitle, string status, DateTimeOffset? interviewAt)
         {
+            var ar = new CultureInfo("ar-SA"); // تنسيق عربي/هجري-سعودي أو استخدم "ar" إن أردت عامّة
             return status switch
             {
                 OrderStatuses.UnderReview =>
-                    $"Your application for \"{jobTitle}\" is now under review.",
+                    $"تم تحويل طلبك على وظيفة \"{jobTitle}\" في شركة \"{companyName}\" إلى قيد المراجعة.",
+
                 OrderStatuses.Interview when interviewAt.HasValue =>
-                    $"Interview scheduled for \"{jobTitle}\" on {interviewAt.Value:yyyy-MM-dd HH:mm}.",
+                    $"حدّدت شركة \"{companyName}\" موعد مقابلة لوظيفة \"{jobTitle}\" بتاريخ {interviewAt.Value.ToString("yyyy/MM/dd HH:mm", ar)}.",
+
                 OrderStatuses.Interview =>
-                    $"Your application for \"{jobTitle}\" moved to interview stage.",
+                    $"تم نقل طلبك على وظيفة \"{jobTitle}\" في شركة \"{companyName}\" إلى مرحلة المقابلة.",
+
                 OrderStatuses.Rejected =>
-                    $"We are sorry. Your application for \"{jobTitle}\" was rejected.",
+                    $"نعتذر، لم يتم قبول طلبك لوظيفة \"{jobTitle}\" في شركة \"{companyName}\".",
+
                 OrderStatuses.Hired =>
-                    $"Congratulations! You have been hired for \"{jobTitle}\".",
+                    $"مبروك! تم قبولك لوظيفة \"{jobTitle}\" في شركة \"{companyName}\".",
+
                 OrderStatuses.Submitted =>
-                    $"Your application for \"{jobTitle}\" has been submitted.",
+                    $"تم إرسال طلبك لوظيفة \"{jobTitle}\" في شركة \"{companyName}\" بنجاح.",
+
                 _ =>
-                    $"Your application for \"{jobTitle}\" status changed to {status}."
+                    $"تم تغيير حالة طلبك لوظيفة \"{jobTitle}\" في شركة \"{companyName}\" إلى: {status}."
             };
         }
     }

@@ -3,8 +3,6 @@ using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.DTOs.Orders;
 using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Services.Interfaces;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 
 namespace PlatformJobsApi.Controllers
 {
@@ -13,16 +11,11 @@ namespace PlatformJobsApi.Controllers
     public class OrdersController : ControllerBase
     {
         private readonly IOrderService _orders;
+        public OrdersController(IOrderService orders) { _orders = orders; }
 
-        public OrdersController(IOrderService orders)
-        {
-            _orders = orders;
-        }
-
-        // helper: استخراج userId من التوكن
         private int CurrentUserId => User.GetUserId() ?? 0;
-        // ================= مستخدم (باحث عن عمل) =================
 
+        // ================= مستخدم (باحث عن عمل) =================
         [HttpPost]
         [Authorize]
         public async Task<ActionResult<OrderDetailDto>> Submit([FromBody] CreateOrderRequestDto dto)
@@ -55,20 +48,29 @@ namespace PlatformJobsApi.Controllers
             return ok ? NoContent() : NotFound();
         }
 
-        // ================= الشركة (مسؤولو الشركة) =================
+        [HttpGet("me/has-applied")]
+        public async Task<ActionResult<object>> HasApplied([FromQuery] int jobId)
+        {
+            if (jobId <= 0) return BadRequest(new { message = "INVALID_JOB_ID" });
+            var userId = CurrentUserId;
+            if (userId == 0) return Unauthorized(new { message = "NO_USER" });
+            var applied = await _orders.HasAppliedAsync(userId, jobId);
+            return Ok(new { applied });
+        }
 
+        // ================= الشركة (مسؤولو الشركة) =================
         [HttpGet("company/{companyId:int}/summaries")]
-        [Authorize]
+        [Authorize(Policy = "CompanyManagerOnly")]
         public Task<List<OrderSummaryDto>> GetCompanySummaries(int companyId, [FromQuery] string? status = null) =>
             _orders.GetCompanySummariesAsync(companyId, status);
 
         [HttpGet("company/{companyId:int}/stats")]
-        [Authorize]
+        [Authorize(Policy = "CompanyManagerOnly")]
         public Task<CompanyOrderStatsDto> GetCompanyStats(int companyId) =>
             _orders.GetCompanyStatsAsync(companyId);
 
         [HttpPut("company/{companyId:int}/orders/{orderId:int}/under-review")]
-        [Authorize]
+        [Authorize(Policy = "CompanyManagerOnly")]
         public async Task<IActionResult> SetUnderReview(int companyId, int orderId, [FromBody] UpdateNoteDto? body)
         {
             if (CurrentUserId == 0) return Unauthorized();
@@ -77,7 +79,7 @@ namespace PlatformJobsApi.Controllers
         }
 
         [HttpPut("company/{companyId:int}/orders/{orderId:int}/schedule-interview")]
-        [Authorize]
+        [Authorize(Policy = "CompanyManagerOnly")]
         public async Task<IActionResult> ScheduleInterview(int companyId, int orderId, [FromBody] ScheduleInterviewDto body)
         {
             if (CurrentUserId == 0) return Unauthorized();
@@ -86,7 +88,7 @@ namespace PlatformJobsApi.Controllers
         }
 
         [HttpPut("company/{companyId:int}/orders/{orderId:int}/hire")]
-        [Authorize]
+        [Authorize(Policy = "CompanyManagerOnly")]
         public async Task<IActionResult> MarkHired(int companyId, int orderId, [FromBody] MarkHiredDto body)
         {
             if (CurrentUserId == 0) return Unauthorized();
@@ -95,7 +97,7 @@ namespace PlatformJobsApi.Controllers
         }
 
         [HttpPut("company/{companyId:int}/orders/{orderId:int}/reject")]
-        [Authorize]
+        [Authorize(Policy = "CompanyManagerOnly")]
         public async Task<IActionResult> MarkRejected(int companyId, int orderId, [FromBody] UpdateNoteDto? body)
         {
             if (CurrentUserId == 0) return Unauthorized();
@@ -104,26 +106,11 @@ namespace PlatformJobsApi.Controllers
         }
 
         [HttpPut("company/{companyId:int}/orders/{orderId:int}/note")]
-        [Authorize]
+        [Authorize(Policy = "CompanyManagerOnly")]
         public async Task<IActionResult> UpdateNote(int companyId, int orderId, [FromBody] UpdateNoteDto body)
         {
             var ok = await _orders.UpdateNoteAsync(companyId, orderId, body.Note);
             return ok ? NoContent() : NotFound();
         }
-
-
-        [HttpGet("me/has-applied")]
-        public async Task<ActionResult<object>> HasApplied([FromQuery] int jobId)
-        {
-            if (jobId <= 0) return BadRequest(new { message = "INVALID_JOB_ID" });
-
-            var userIdStr = User.FindFirst("sub")?.Value ?? User.FindFirst("userId")?.Value;
-            if (!int.TryParse(userIdStr, out var userId))
-                return Unauthorized(new { message = "NO_USER" });
-
-            var applied = await _orders.HasAppliedAsync(userId, jobId);
-            return Ok(new { applied });
-        }
     }
-
 }
