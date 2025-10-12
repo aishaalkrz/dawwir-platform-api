@@ -1,15 +1,14 @@
 ﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-
-// ✅ SignalR
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using PlatformJobsApi.Auth;
 using PlatformJobsApi.Data;
+using PlatformJobsApi.DTOs.Admin;
 using PlatformJobsApi.Hubs;
-using PlatformJobsApi.Middlewares;
 using PlatformJobsApi.Repositories;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services;
@@ -17,6 +16,7 @@ using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Services.Auth.Interfaces;
 using PlatformJobsApi.Services.Interfaces;
 using PlatformJobsApi.Services.Realtime;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 
@@ -35,7 +35,7 @@ builder.Services.AddCors(options =>
         .AllowCredentials());
 });
 
-// ================ Swagger (مع دعم JWT) ================
+// ================ Swagger (JWT) ================
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -66,6 +66,10 @@ builder.Services.AddSwaggerGen(c =>
 // ================ Auth: JWT ================
 builder.Services.AddHttpContextAccessor();
 
+// مهم: فك خرائط المطابقة الافتراضية للكلَيمز
+JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
+JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
+
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -76,16 +80,18 @@ builder.Services
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateIssuerSigningKey = true,
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
+            ValidateAudience = true,
             ValidAudience = builder.Configuration["Jwt:Audience"],
+            ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(keyStr)),
+            ValidateLifetime = true,                 // ← مهم
+            ClockSkew = TimeSpan.FromMinutes(2),     // ← قلل الانحراف
             NameClaimType = ClaimTypes.NameIdentifier,
             RoleClaimType = ClaimTypes.Role
         };
 
-        // ✅ السماح بتمرير التوكن عبر query لاتصال SignalR
+        // السماح بتمرير التوكن عبر query لاتصال SignalR
         options.Events = new JwtBearerEvents
         {
             OnMessageReceived = context =>
@@ -102,15 +108,29 @@ builder.Services
         };
     });
 
-builder.Services.AddAuthorization();
+// ================ Authorization Policies ================
+builder.Services.AddSingleton<IAuthorizationHandler, CompanyRoleHandler>();
+
+builder.Services.AddAuthorization(options =>
+{
+    // سياسة الإدمن النظامي
+    options.AddPolicy("RequireSystemAdmin", policy =>
+        policy.RequireAssertion(ctx =>
+            ctx.User.HasClaim(ClaimTypes.Role, "system:Admin")
+        ));
+
+    // سياسة مديري الشركة: فقط Owner/Recruiter/HR (عندك requirement/handler جاهزين)
+    options.AddPolicy("CompanyManagerOnly", policy =>
+        policy.Requirements.Add(new CompanyRoleRequirement(new[] { "Owner", "Recruiter", "HR" }, routeKey: "companyId")));
+});
 
 // ================ DB Context ================
 builder.Services.AddDbContext<PlatformJobsContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
 );
 
+
 // ================ SignalR ================
-// ✅ تفعيل SignalR
 builder.Services.AddSignalR();
 
 // ================ Repos & Services ================
@@ -138,25 +158,26 @@ builder.Services.AddScoped<ISkillRepository, SkillRepository>();
 builder.Services.AddScoped<IJobCategoryRepository, JobCategoryRepository>();
 builder.Services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
 builder.Services.AddScoped<IRoleRepository, RoleRepository>();
-
 builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IRealtimeNotifier, RealtimeNotifier>();
-builder.Services.AddSingleton<IAuthorizationHandler, CompanyRoleHandler>();
+
+// Admin layer
+builder.Services.AddScoped<IAdminUserRepository, AdminUserRepository>();
+builder.Services.AddScoped<IAdminCompanyRepository, AdminCompanyRepository>();
+builder.Services.AddScoped<IAdminJobRepository, AdminJobRepository>();
+builder.Services.AddScoped<IAdminOrderRepository, AdminOrderRepository>();
+builder.Services.AddScoped<IAdminReviewRepository, AdminReviewRepository>();
+builder.Services.AddScoped<IAdminService, AdminService>();
+builder.Services.AddScoped<IAdminDashboardRepository, AdminDashboardRepository>();
+
+builder.Services.AddScoped<IAdminTimeSeriesRepository, AdminTimeSeriesRepository>();
 
 
-builder.Services.AddHttpContextAccessor();
-
-builder.Services.AddAuthorization(options =>
+builder.Services.AddAutoMapper(cfg =>
 {
-    // سياسة مديري الشركة: فقط Owner/Recruiter/HR
-    options.AddPolicy("CompanyManagerOnly", policy =>
-        policy.Requirements.Add(new CompanyRoleRequirement(
-            new[] { "Owner", "Recruiter", "HR" }, routeKey: "companyId")));
-});
-
-// سجّل الـ Handler
-
+    cfg.AddProfile<AdminMappingProfile>();
+}, typeof(Program).Assembly);
 
 var app = builder.Build();
 
@@ -173,18 +194,18 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseStaticFiles();
-app.UseRouting();                 // ✅ قبل CORS
+app.UseRouting();
 
-app.UseCors("AllowFrontend");     // ✅ قبل Auth
+app.UseCors("AllowFrontend");
 
 app.UseAuthentication();
 app.UseAuthorization();
 
-//app.UseGlobalExceptionHandler();
+// app.UseGlobalExceptionHandler();
 
 app.MapControllers();
 
-// ✅ نشر الهَب على هذا المسار
+// SignalR
 app.MapHub<NotificationsHub>("/hubs/notifications");
 
 app.Run();

@@ -30,6 +30,7 @@ public partial class Company
     public int? FoundedYear { get; set; }
 
     public string? Description { get; set; }
+    public string CompanyStatus { get; set; }
 
     public virtual ICollection<CompanyReview> CompanyReviews { get; set; } = new List<CompanyReview>();
 

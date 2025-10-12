@@ -98,6 +98,14 @@ public partial class PlatformJobsContext : DbContext
             entity.Property(e => e.Website)
                 .HasMaxLength(255)
                 .HasColumnName("website");
+
+
+            entity.Property(x => x.CompanyStatus)
+                .HasColumnName("company_status")
+                .HasMaxLength(30);
+
+            entity.HasIndex(x => new { x.CompanyStatus, x.CompanyName })
+             .HasDatabaseName("IX_Companies_Status_Name");
         });
 
         modelBuilder.Entity<CompanyReview>(entity =>
@@ -220,7 +228,8 @@ public partial class PlatformJobsContext : DbContext
                         j.IndexerProperty<int>("CategoryId").HasColumnName("category_id");
                     });
 
- 
+            entity.HasIndex(e => new { e.JobStatus, e.PostedAt })
+                 .HasDatabaseName("IX_Jobs_Status_PostedAt");
 
         });
 
@@ -320,6 +329,10 @@ public partial class PlatformJobsContext : DbContext
                   .HasForeignKey(o => o.HiredForJobId)
                   .HasConstraintName("FK_Orders_HiredForJob")
                   .OnDelete(DeleteBehavior.Restrict);
+
+
+            entity.HasIndex(e => new { e.OrderStatus, e.SubmittedAt })
+               .HasDatabaseName("IX_Orders_Status_Submitted");
 
         });
 

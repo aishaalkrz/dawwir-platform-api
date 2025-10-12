@@ -70,6 +70,12 @@ namespace PlatformJobsApi.Migrations
                         .HasColumnType("nvarchar(255)")
                         .HasColumnName("company_name");
 
+                    b.Property<string>("CompanyStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("company_status");
+
                     b.Property<string>("Description")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("description");
@@ -112,6 +118,9 @@ namespace PlatformJobsApi.Migrations
 
                     b.HasKey("CompanyId")
                         .HasName("PK__Companie__3E26723598AE5BA3");
+
+                    b.HasIndex("CompanyStatus", "CompanyName")
+                        .HasDatabaseName("IX_Companies_Status_Name");
 
                     b.HasIndex(new[] { "CompanyName" }, "UQ__Companie__6D1B87CB6C19B83F")
                         .IsUnique();
@@ -302,6 +311,9 @@ namespace PlatformJobsApi.Migrations
 
                     b.HasIndex("CompanyId");
 
+                    b.HasIndex("JobStatus", "PostedAt")
+                        .HasDatabaseName("IX_Jobs_Status_PostedAt");
+
                     b.ToTable("Jobs");
                 });
 
@@ -484,6 +496,9 @@ namespace PlatformJobsApi.Migrations
                     b.HasIndex("HiredForJobId");
 
                     b.HasIndex("JobId", "CompanyId");
+
+                    b.HasIndex("OrderStatus", "SubmittedAt")
+                        .HasDatabaseName("IX_Orders_Status_Submitted");
 
                     b.HasIndex("UserId", "JobId")
                         .IsUnique()
