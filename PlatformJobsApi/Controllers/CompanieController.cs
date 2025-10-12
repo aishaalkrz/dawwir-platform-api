@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
+using PlatformJobsApi.DTOs.Review;
 using PlatformJobsApi.DTOs.Role;
 using PlatformJobsApi.DTOs.UserProfile;
 using PlatformJobsApi.Helpers;
@@ -229,5 +230,281 @@ namespace PlatformJobsApi.Controllers
                 return NotFound(ApiResponse<int>.Fail("Company not found"));
             return Ok(ApiResponse<int>.Ok(count.Value));
         }
+    
+
+    [HttpGet]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(CompanyListResponse), StatusCodes.Status200OK)]
+        public async Task<ActionResult<CompanyListResponse>> GetAllCompanies(
+    [FromQuery] CompanySearchParams searchParams)
+        {
+            try
+            {
+                var result = await _companyService.GetCompaniesAsync(searchParams);
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new { message = "حدث خطأ في الخادم" });
+            }
+        }
+
+        /// <summary>
+        /// الحصول على تفاصيل شركة كاملة مع التقييمات والوظائف (عامة)
+        /// GET: api/companie/{companyId}/details
+        /// </summary>
+        [HttpGet("{companyId:int}/details")]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<ApiResponse<CompanyDetailDto>>> GetCompanyFullDetails(int companyId)
+        {
+            try
+            {
+                var company = await _companyService.GetCompanyFullDetailsAsync(companyId);
+
+                if (company == null)
+                    return NotFound(ApiResponse<CompanyDetailDto>.Fail("الشركة غير موجودة"));
+
+                return Ok(ApiResponse<CompanyDetailDto>.Ok(company));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<CompanyDetailDto>.Fail("حدث خطأ في الخادم"));
+            }
+        }
+
+        /// <summary>
+        /// الحصول على وظائف الشركة النشطة (عامة)
+        /// GET: api/companie/{companyId}/jobs
+        /// </summary>
+        [HttpGet("{companyId:int}/jobs")]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(ApiResponse<List<CompanyJobDto>>), StatusCodes.Status200OK)]
+        public async Task<ActionResult<ApiResponse<List<CompanyJobDto>>>> GetCompanyActiveJobs(int companyId)
+        {
+            try
+            {
+                var jobs = await _companyService.GetCompanyActiveJobsAsync(companyId);
+                return Ok(ApiResponse<List<CompanyJobDto>>.Ok(jobs));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<List<CompanyJobDto>>.Fail("حدث خطأ في الخادم"));
+            }
+        }
+
+        /// <summary>
+        /// الحصول على إحصائيات تقييمات الشركة (عامة)
+        /// GET: api/companie/{companyId}/ratings/stats
+        /// </summary>
+        [HttpGet("{companyId:int}/ratings/stats")]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(ApiResponse<CompanyRatingStatsDto>), StatusCodes.Status200OK)]
+        public async Task<ActionResult<ApiResponse<CompanyRatingStatsDto>>> GetCompanyRatingStats(int companyId)
+        {
+            try
+            {
+                var stats = await _companyService.GetCompanyRatingStatsAsync(companyId);
+                return Ok(ApiResponse<CompanyRatingStatsDto>.Ok(stats));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<CompanyRatingStatsDto>.Fail("حدث خطأ في الخادم"));
+            }
+        }
+
+        /// <summary>
+        /// الحصول على مراجعات الشركة (عامة)
+        /// GET: api/companie/{companyId}/reviews
+        /// </summary>
+        [HttpGet("{companyId:int}/reviews")]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(ApiResponse<List<CompanyReviewDto>>), StatusCodes.Status200OK)]
+        public async Task<ActionResult<ApiResponse<List<CompanyReviewDto>>>> GetCompanyReviews(
+            int companyId,
+            [FromQuery] int pageNumber = 1,
+            [FromQuery] int pageSize = 10)
+        {
+            try
+            {
+                var reviews = await _companyService.GetCompanyReviewsAsync(companyId, pageNumber, pageSize);
+                return Ok(ApiResponse<List<CompanyReviewDto>>.Ok(reviews));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<List<CompanyReviewDto>>.Fail("حدث خطأ في الخادم"));
+            }
+        }
+
+        /// <summary>
+        /// إضافة تقييم لشركة (يتطلب تسجيل دخول)
+        /// POST: api/companie/{companyId}/reviews
+        /// </summary>
+        [HttpPost("{companyId:int}/reviews")]
+        [Authorize] // بدون Policy - فقط تسجيل دخول
+        [ProducesResponseType(typeof(ApiResponse<CompanyReviewDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        public async Task<ActionResult<ApiResponse<CompanyReviewDto>>> AddReview(
+            int companyId,
+            [FromBody] CreateReviewDto reviewDto)
+        {
+            try
+            {
+                var userId = GetCurrentUserId();
+                if (userId == null)
+                    return Unauthorized(ApiResponse<CompanyReviewDto>.Fail("غير مصرح"));
+
+                reviewDto.CompanyId = companyId;
+
+                var result = await _companyService.AddReviewAsync(userId.Value, reviewDto);
+
+                if (!result.Success)
+                    return BadRequest(result);
+
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new ApiResponse<CompanyReviewDto>
+                    {
+                        Success = false,
+                        Message = "حدث خطأ في الخادم"
+                    });
+            }
+        }
+
+        /// <summary>
+        /// تحديث تقييم موجود (يتطلب تسجيل دخول)
+        /// PUT: api/companie/reviews/{reviewId}
+        /// </summary>
+        [HttpPut("reviews/{reviewId:int}")]
+        [Authorize] // بدون Policy - فقط تسجيل دخول
+        [ProducesResponseType(typeof(ApiResponse<CompanyReviewDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        public async Task<ActionResult<ApiResponse<CompanyReviewDto>>> UpdateReview(
+            int reviewId,
+            [FromBody] UpdateReviewDto reviewDto)
+        {
+            try
+            {
+                var userId = GetCurrentUserId();
+                if (userId == null)
+                    return Unauthorized(ApiResponse<CompanyReviewDto>.Fail("غير مصرح"));
+
+                reviewDto.ReviewId = reviewId;
+
+                var result = await _companyService.UpdateReviewAsync(userId.Value, reviewDto);
+
+                if (!result.Success)
+                    return BadRequest(result);
+
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new ApiResponse<CompanyReviewDto>
+                    {
+                        Success = false,
+                        Message = "حدث خطأ في الخادم"
+                    });
+            }
+        }
+
+        /// <summary>
+        /// حذف تقييم (يتطلب تسجيل دخول)
+        /// DELETE: api/companie/reviews/{reviewId}
+        /// </summary>
+        [HttpDelete("reviews/{reviewId:int}")]
+        [Authorize] // بدون Policy - فقط تسجيل دخول
+        [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        public async Task<ActionResult<ApiResponse<bool>>> DeleteReview(int reviewId)
+        {
+            try
+            {
+                var userId = GetCurrentUserId();
+                if (userId == null)
+                    return Unauthorized(ApiResponse<bool>.Fail("غير مصرح"));
+
+                var result = await _companyService.DeleteReviewAsync(userId.Value, reviewId);
+
+                if (!result.Success)
+                    return BadRequest(result);
+
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new ApiResponse<bool>
+                    {
+                        Success = false,
+                        Message = "حدث خطأ في الخادم"
+                    });
+            }
+        }
+
+        /// <summary>
+        /// التحقق من وجود تقييم للمستخدم على الشركة
+        /// GET: api/companie/{companyId}/reviews/my-review
+        /// </summary>
+        [HttpGet("{companyId:int}/reviews/my-review")]
+        [Authorize] // بدون Policy - فقط تسجيل دخول
+        [ProducesResponseType(typeof(ApiResponse<CompanyReviewDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<ActionResult<ApiResponse<CompanyReviewDto>>> GetMyReview(int companyId)
+        {
+            try
+            {
+                var userId = GetCurrentUserId();
+                if (userId == null)
+                    return Unauthorized(ApiResponse<CompanyReviewDto>.Fail("غير مصرح"));
+
+                var review = await _companyService.GetUserReviewForCompanyAsync(userId.Value, companyId);
+
+                if (review == null)
+                    return NotFound(ApiResponse<CompanyReviewDto>.Fail("لا يوجد تقييم"));
+
+                return Ok(ApiResponse<CompanyReviewDto>.Ok(review));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<CompanyReviewDto>.Fail("حدث خطأ في الخادم"));
+            }
+        }
+
+        /// <summary>
+        /// الحصول على متوسط تقييم الشركة (عامة)
+        /// GET: api/companie/{companyId}/ratings/average
+        /// </summary>
+        [HttpGet("{companyId:int}/ratings/average")]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(ApiResponse<decimal>), StatusCodes.Status200OK)]
+        public async Task<ActionResult<ApiResponse<decimal>>> GetCompanyAverageRating(int companyId)
+        {
+            try
+            {
+                var average = await _companyService.GetCompanyAverageRatingAsync(companyId);
+                return Ok(ApiResponse<decimal>.Ok(average));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<decimal>.Fail("حدث خطأ في الخادم"));
+            }
+        }
     }
-}
+    }
+

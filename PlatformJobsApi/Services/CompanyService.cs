@@ -2,7 +2,9 @@
 using PlatformJobsApi.DTOs.Auth.Login; // لاستخدام RoleDto في التحقق
 using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
+using PlatformJobsApi.DTOs.Review;
 using PlatformJobsApi.DTOs.UserProfile;
+using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories;
 using PlatformJobsApi.Repositories.Interfaces;
@@ -17,6 +19,7 @@ namespace PlatformJobsApi.Services
         private readonly IUserRoleRepository _userRoleRepository;
         private readonly IUserRepository _userRepository;
         private readonly IWebHostEnvironment _env;
+        private readonly ILogger<CompanyService> _logger;
 
         // القيم المسموحة لحجم الشركة (مطابقة لقيود قاعدة البيانات)
         private static readonly HashSet<string> AllowedSizeRanges = new(StringComparer.OrdinalIgnoreCase)
@@ -29,13 +32,15 @@ namespace PlatformJobsApi.Services
             ICompanyUserRepository companyUserRepository,
             IUserRoleRepository userRoleRepository,
             IUserRepository userRepository,
-            IWebHostEnvironment env)
+            IWebHostEnvironment env,
+            ILogger<CompanyService> logger)
         {
             _companyRepository = companyRepository;
             _companyUserRepository = companyUserRepository;
             _userRoleRepository = userRoleRepository;
             _userRepository = userRepository;
             _env = env;
+            _logger = logger;
         }
 
         // Helper: هل لدى المستخدم أحد هذه الأدوار في شركة معيّنة؟
@@ -524,11 +529,249 @@ namespace PlatformJobsApi.Services
         {
             return await _companyRepository.GetCompanyApplicationsCountAsync(companyId);
         }
+        public async Task<CompanyListResponse> GetCompaniesAsync(CompanySearchParams searchParams)
+        {
+            var (companies, totalCount) = await _companyRepository
+                .GetCompaniesWithStatsAsync(searchParams);
 
+            return new CompanyListResponse
+            {
+                Companies = companies,
+                TotalCount = totalCount,
+                PageNumber = searchParams.PageNumber,
+                PageSize = searchParams.PageSize
+            };
+        }
+
+        public async Task<CompanyDetailDto?> GetCompanyDetailsAsync(int companyId)
+        {
+            return await _companyRepository.GetCompanyFullDetailsAsync(companyId);
+        }
+
+        public async Task<List<CompanyJobDto>> GetCompanyJobsAsync(int companyId)
+        {
+            return await _companyRepository.GetCompanyActiveJobsAsync(companyId);
+        }
+
+        public async Task<ApiResponse<CompanyReviewDto>> AddReviewAsync(
+            int userId,
+            CreateReviewDto reviewDto)
+        {
+            try
+            {
+                // التحقق من وجود الشركة
+                var companyExists = await _companyRepository.GetCompanyByIdAsync(reviewDto.CompanyId);
+                if (companyExists == null)
+                {
+                    return new ApiResponse<CompanyReviewDto>
+                    {
+                        Success = false,
+                        Message = "الشركة غير موجودة"
+                    };
+                }
+
+                // التحقق من عدم وجود تقييم سابق
+                var existingReview = await _companyRepository
+                    .GetUserReviewForCompanyAsync(userId, reviewDto.CompanyId);
+
+                if (existingReview != null)
+                {
+                    return new ApiResponse<CompanyReviewDto>
+                    {
+                        Success = false,
+                        Message = "لديك تقييم موجود بالفعل لهذه الشركة. يمكنك تعديله."
+                    };
+                }
+
+                // إنشاء التقييم الجديد
+                var review = new CompanyReview
+                {
+                    CompanyId = reviewDto.CompanyId,
+                    UserId = userId,
+                    Rating = reviewDto.Rating,
+                    ReviewText = reviewDto.ReviewText,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                var savedReview = await _companyRepository.AddReviewAsync(review);
+
+                // جلب بيانات المراجعة الكاملة
+                var reviewWithUser = await _companyRepository.GetReviewByIdAsync(savedReview.ReviewId);
+
+                return new ApiResponse<CompanyReviewDto>
+                {
+                    Success = true,
+                    Message = "تم إضافة التقييم بنجاح",
+                    Data = new CompanyReviewDto
+                    {
+                        ReviewId = reviewWithUser!.ReviewId,
+                        Rating = reviewWithUser.Rating ?? 0,
+                        ReviewText = reviewWithUser.ReviewText ?? "",
+                        CreatedAt = reviewWithUser.CreatedAt,
+                        UserId = userId,
+                        UserFullName = reviewWithUser.User.FullName,
+                        UserProfilePhoto = reviewWithUser.User.UserProfile?.ProfilePhoto
+                    }
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "خطأ أثناء إضافة التقييم للشركة {CompanyId}", reviewDto.CompanyId);
+                return new ApiResponse<CompanyReviewDto>
+                {
+                    Success = false,
+                    Message = "حدث خطأ أثناء إضافة التقييم"
+                };
+            }
+        }
+
+        public async Task<ApiResponse<CompanyReviewDto>> UpdateReviewAsync(
+            int userId,
+            UpdateReviewDto reviewDto)
+        {
+            try
+            {
+                var review = await _companyRepository.GetReviewByIdAsync(reviewDto.ReviewId);
+
+                if (review == null)
+                {
+                    return new ApiResponse<CompanyReviewDto>
+                    {
+                        Success = false,
+                        Message = "التقييم غير موجود"
+                    };
+                }
+
+                if (review.UserId != userId)
+                {
+                    return new ApiResponse<CompanyReviewDto>
+                    {
+                        Success = false,
+                        Message = "غير مصرح لك بتعديل هذا التقييم"
+                    };
+                }
+
+                review.Rating = reviewDto.Rating;
+                review.ReviewText = reviewDto.ReviewText;
+
+                await _companyRepository.UpdateReviewAsync(review);
+
+                return new ApiResponse<CompanyReviewDto>
+                {
+                    Success = true,
+                    Message = "تم تحديث التقييم بنجاح",
+                    Data = new CompanyReviewDto
+                    {
+                        ReviewId = review.ReviewId,
+                        Rating = review.Rating ?? 0,
+                        ReviewText = review.ReviewText ?? "",
+                        CreatedAt = review.CreatedAt,
+                        UserId = userId,
+                        UserFullName = review.User.FullName,
+                        UserProfilePhoto = review.User.UserProfile?.ProfilePhoto
+                    }
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "خطأ أثناء تحديث التقييم {ReviewId}", reviewDto.ReviewId);
+                return new ApiResponse<CompanyReviewDto>
+                {
+                    Success = false,
+                    Message = "حدث خطأ أثناء تحديث التقييم"
+                };
+            }
+        }
+
+        public async Task<ApiResponse<bool>> DeleteReviewAsync(int userId, int reviewId)
+        {
+            try
+            {
+                var review = await _companyRepository.GetReviewByIdAsync(reviewId);
+
+                if (review == null)
+                {
+                    return new ApiResponse<bool>
+                    {
+                        Success = false,
+                        Message = "التقييم غير موجود"
+                    };
+                }
+
+                if (review.UserId != userId)
+                {
+                    return new ApiResponse<bool>
+                    {
+                        Success = false,
+                        Message = "غير مصرح لك بحذف هذا التقييم"
+                    };
+                }
+
+                var deleted = await _companyRepository.DeleteReviewAsync(reviewId);
+
+                return new ApiResponse<bool>
+                {
+                    Success = deleted,
+                    Message = deleted ? "تم حذف التقييم بنجاح" : "فشل حذف التقييم",
+                    Data = deleted
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "خطأ أثناء حذف التقييم {ReviewId}", reviewId);
+                return new ApiResponse<bool>
+                {
+                    Success = false,
+                    Message = "حدث خطأ أثناء حذف التقييم"
+                };
+            }
+        }
+
+        public async Task<CompanyDetailDto?> GetCompanyFullDetailsAsync(int companyId)
+        {
+            return await _companyRepository.GetCompanyFullDetailsAsync(companyId);
+        }
+
+        public async Task<List<CompanyJobDto>> GetCompanyActiveJobsAsync(int companyId)
+        {
+            return await _companyRepository.GetCompanyActiveJobsAsync(companyId);
+        }
+
+        public async Task<CompanyRatingStatsDto> GetCompanyRatingStatsAsync(int companyId)
+        {
+            return await _companyRepository.GetCompanyRatingStatsAsync(companyId);
+        }
+
+        public async Task<List<CompanyReviewDto>> GetCompanyReviewsAsync(
+            int companyId,
+            int pageNumber = 1,
+            int pageSize = 10)
+        {
+            return await _companyRepository.GetCompanyReviewsAsync(companyId, pageNumber, pageSize);
+        }
+
+        public async Task<CompanyReviewDto?> GetUserReviewForCompanyAsync(int userId, int companyId)
+        {
+            var review = await _companyRepository.GetUserReviewForCompanyAsync(userId, companyId);
+
+            if (review == null)
+                return null;
+
+            return new CompanyReviewDto
+            {
+                ReviewId = review.ReviewId,
+                Rating = review.Rating ?? 0,
+                ReviewText = review.ReviewText ?? "",
+                CreatedAt = review.CreatedAt,
+                UserId = review.UserId,
+                UserFullName = review.User.FullName,
+                UserProfilePhoto = review.User.UserProfile?.ProfilePhoto
+            };
+        }
+
+        public async Task<decimal> GetCompanyAverageRatingAsync(int companyId)
+        {
+            return await _companyRepository.GetCompanyAverageRatingAsync(companyId);
+        }
     }
-
-
-
-
-
 }

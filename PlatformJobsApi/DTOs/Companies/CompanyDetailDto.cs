@@ -23,5 +23,15 @@
         public int JobsCount { get; set; }
         public int TeamCount { get; set; }
         public double? AvgRating { get; set; }  // إن أردت حسابه لاحقًا من CompanyReviews
+
+
+        // إحصائيات التقييم التفصيلية
+        public CompanyRatingStatsDto RatingStats { get; set; }
+
+        // المراجعات
+        public List<CompanyReviewDto> Reviews { get; set; }
+
+        // الوظائف النشطة
+        public List<CompanyJobDto> ActiveJobs { get; set; }
     }
 }

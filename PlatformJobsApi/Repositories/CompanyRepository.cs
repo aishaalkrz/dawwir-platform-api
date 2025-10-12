@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
+using PlatformJobsApi.DTOs.Companies;
 using PlatformJobsApi.Models;
 using PlatformJobsApi.Repositories.Interfaces;
 
@@ -168,6 +169,278 @@ namespace PlatformJobsApi.Repositories
                 .CountAsync();
 
             return count;
+        }
+
+        public async Task<(List<CompanyListDto> Companies, int TotalCount)> GetCompaniesWithStatsAsync(
+            CompanySearchParams searchParams)
+        {
+            var query = _context.Companies.AsQueryable();
+
+            // البحث في الاسم، الصناعة، أو الموقع
+            if (!string.IsNullOrWhiteSpace(searchParams.SearchTerm))
+            {
+                var searchTerm = searchParams.SearchTerm.ToLower();
+                query = query.Where(c =>
+                    c.CompanyName.ToLower().Contains(searchTerm) ||
+                    (c.Industry != null && c.Industry.ToLower().Contains(searchTerm)) ||
+                    (c.AddressCity != null && c.AddressCity.ToLower().Contains(searchTerm)) ||
+                    (c.AddressState != null && c.AddressState.ToLower().Contains(searchTerm)));
+            }
+
+            // الفلاتر
+            if (!string.IsNullOrWhiteSpace(searchParams.Industry))
+                query = query.Where(c => c.Industry == searchParams.Industry);
+
+            if (!string.IsNullOrWhiteSpace(searchParams.AddressCity))
+                query = query.Where(c => c.AddressCity == searchParams.AddressCity);
+
+            if (!string.IsNullOrWhiteSpace(searchParams.SizeRange))
+                query = query.Where(c => c.SizeRange == searchParams.SizeRange);
+
+            // العدد الكلي قبل الـ Pagination
+            var totalCount = await query.CountAsync();
+
+            // الترتيب - استخدام ?? للتعامل مع null
+            var isDescending = searchParams.IsDescending ?? true;
+
+            query = searchParams.SortBy?.ToLower() switch
+            {
+                "name" => isDescending
+                    ? query.OrderByDescending(c => c.CompanyName)
+                    : query.OrderBy(c => c.CompanyName),
+                "rating" => isDescending
+                    ? query.OrderByDescending(c => c.CompanyReviews.Average(r => (decimal?)r.Rating) ?? 0)
+                    : query.OrderBy(c => c.CompanyReviews.Average(r => (decimal?)r.Rating) ?? 0),
+                "jobs" => isDescending
+                    ? query.OrderByDescending(c => c.Jobs.Count(j => j.JobStatus == "Active"))
+                    : query.OrderBy(c => c.Jobs.Count(j => j.JobStatus == "Active")),
+                _ => query.OrderByDescending(c => c.CompanyId)
+            };
+
+            // Pagination وجلب البيانات
+            var companies = await query
+                .Skip((searchParams.PageNumber - 1) * searchParams.PageSize)
+                .Take(searchParams.PageSize)
+                .Select(c => new CompanyListDto
+                {
+                    CompanyId = c.CompanyId,
+                    CompanyName = c.CompanyName,
+                    Industry = c.Industry ?? "",
+                    AddressCity = c.AddressCity ?? "",
+                    AddressState = c.AddressState ?? "",
+                    AddressCountry = c.AddressCountry ?? "",
+                    LogoUrl = c.LogoUrl ?? "",
+                    SizeRange = c.SizeRange,
+                    FoundedYear = c.FoundedYear,
+                    AverageRating = c.CompanyReviews.Any()
+                        ? Math.Round(c.CompanyReviews.Average(r => (decimal)r.Rating.Value), 1)
+                        : 0,
+                    TotalReviews = c.CompanyReviews.Count,
+                    ActiveJobsCount = c.Jobs.Count(j => j.JobStatus == "Active")
+                })
+                .ToListAsync();
+
+            return (companies, totalCount);
+        }
+
+        // =====================================================
+        // تفاصيل الشركة الكاملة
+        // =====================================================
+
+        public async Task<CompanyDetailDto?> GetCompanyFullDetailsAsync(int companyId)
+        {
+            var company = await _context.Companies
+                .Include(c => c.CompanyReviews)
+                    .ThenInclude(r => r.User)
+                        .ThenInclude(u => u.UserProfile)
+                .Include(c => c.Jobs.Where(j => j.JobStatus == "Active"))
+                .FirstOrDefaultAsync(c => c.CompanyId == companyId);
+
+            if (company == null)
+                return null;
+
+            // حساب إحصائيات التقييم
+            var ratingStats = await GetCompanyRatingStatsAsync(companyId);
+
+            // المراجعات
+            var reviews = company.CompanyReviews
+                .OrderByDescending(r => r.CreatedAt)
+                .Select(r => new CompanyReviewDto
+                {
+                    ReviewId = r.ReviewId,
+                    Rating = r.Rating ?? 0,
+                    ReviewText = r.ReviewText ?? "",
+                    CreatedAt = r.CreatedAt,
+                    UserId = r.UserId,
+                    UserFullName = r.User.FullName,
+                    UserProfilePhoto = r.User.UserProfile.ProfilePhoto
+                })
+                .ToList();
+
+            // الوظائف النشطة
+            var activeJobs = await GetCompanyActiveJobsAsync(companyId);
+
+            return new CompanyDetailDto
+            {
+                CompanyId = company.CompanyId,
+                CompanyName = company.CompanyName,
+                Industry = company.Industry ?? "",
+                Description = company.Description ?? "",
+                Email = company.Email,
+                Phone = company.Phone ?? "",
+                Website = company.Website ?? "",
+                AddressCity = company.AddressCity ?? "",
+                AddressState = company.AddressState ?? "",
+                AddressCountry = company.AddressCountry ?? "",
+                LogoUrl = company.LogoUrl ?? "",
+                SizeRange = company.SizeRange,
+                FoundedYear = company.FoundedYear,
+                RatingStats = ratingStats,
+                Reviews = reviews,
+                ActiveJobs = activeJobs
+            };
+        }
+
+        // =====================================================
+        // إحصائيات التقييمات
+        // =====================================================
+
+        public async Task<CompanyRatingStatsDto> GetCompanyRatingStatsAsync(int companyId)
+        {
+            var reviews = await _context.CompanyReviews
+                .Where(r => r.CompanyId == companyId && r.Rating.HasValue)
+                .Select(r => r.Rating.Value)
+                .ToListAsync();
+
+            if (!reviews.Any())
+            {
+                return new CompanyRatingStatsDto
+                {
+                    AverageRating = 0,
+                    TotalReviews = 0,
+                    FiveStarsCount = 0,
+                    FourStarsCount = 0,
+                    ThreeStarsCount = 0,
+                    TwoStarsCount = 0,
+                    OneStarCount = 0
+                };
+            }
+
+            return new CompanyRatingStatsDto
+            {
+                AverageRating = Math.Round((decimal)reviews.Average(), 1),
+                TotalReviews = reviews.Count,
+                FiveStarsCount = reviews.Count(r => r == 5),
+                FourStarsCount = reviews.Count(r => r == 4),
+                ThreeStarsCount = reviews.Count(r => r == 3),
+                TwoStarsCount = reviews.Count(r => r == 2),
+                OneStarCount = reviews.Count(r => r == 1)
+            };
+        }
+
+        // =====================================================
+        // المراجعات
+        // =====================================================
+
+        public async Task<List<CompanyReviewDto>> GetCompanyReviewsAsync(
+            int companyId,
+            int pageNumber = 1,
+            int pageSize = 10)
+        {
+            return await _context.CompanyReviews
+                .Where(r => r.CompanyId == companyId)
+                .Include(r => r.User)
+                    .ThenInclude(u => u.UserProfile)
+                .OrderByDescending(r => r.CreatedAt)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .Select(r => new CompanyReviewDto
+                {
+                    ReviewId = r.ReviewId,
+                    Rating = r.Rating ?? 0,
+                    ReviewText = r.ReviewText ?? "",
+                    CreatedAt = r.CreatedAt,
+                    UserId = r.UserId,
+                    UserFullName = r.User.FullName,
+                    UserProfilePhoto = r.User.UserProfile.ProfilePhoto,
+                })
+                .ToListAsync();
+        }
+
+        public async Task<CompanyReview?> GetUserReviewForCompanyAsync(int userId, int companyId)
+        {
+            return await _context.CompanyReviews
+                .FirstOrDefaultAsync(r => r.UserId == userId && r.CompanyId == companyId);
+        }
+
+        public async Task<CompanyReview?> GetReviewByIdAsync(int reviewId)
+        {
+            return await _context.CompanyReviews
+                .Include(r => r.User)
+                    .ThenInclude(u => u.UserProfile)
+                .FirstOrDefaultAsync(r => r.ReviewId == reviewId);
+        }
+
+        public async Task<CompanyReview> AddReviewAsync(CompanyReview review)
+        {
+            _context.CompanyReviews.Add(review);
+            await _context.SaveChangesAsync();
+            return review;
+        }
+
+        public async Task<CompanyReview> UpdateReviewAsync(CompanyReview review)
+        {
+            _context.CompanyReviews.Update(review);
+            await _context.SaveChangesAsync();
+            return review;
+        }
+
+        public async Task<bool> DeleteReviewAsync(int reviewId)
+        {
+            var review = await _context.CompanyReviews.FindAsync(reviewId);
+            if (review == null)
+                return false;
+
+            _context.CompanyReviews.Remove(review);
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
+        public async Task<decimal> GetCompanyAverageRatingAsync(int companyId)
+        {
+            var ratings = await _context.CompanyReviews
+                .Where(r => r.CompanyId == companyId && r.Rating.HasValue)
+                .Select(r => r.Rating.Value)
+                .ToListAsync();
+
+            return ratings.Any() ? Math.Round((decimal)ratings.Average(), 1) : 0;
+        }
+
+        // =====================================================
+        // الوظائف النشطة
+        // =====================================================
+
+        public async Task<List<CompanyJobDto>> GetCompanyActiveJobsAsync(int companyId)
+        {
+            return await _context.Jobs
+                .Where(j => j.CompanyId == companyId && j.JobStatus == "Active")
+                .Select(j => new CompanyJobDto
+                {
+                    JobId = j.JobId,
+                    Title = j.Title,
+                    JobType = j.JobType,
+                    ExperienceLevel = j.ExperienceLevel,
+                    IsRemote = j.IsRemote,
+                    SalaryMin = j.SalaryMin,
+                    SalaryMax = j.SalaryMax,
+                    AddressCity = j.LocationCity ?? "",
+                    AddressState = j.LocationState ?? "",
+                    PostedAt = j.PostedAt,
+                    JobDeadline = j.JobDeadline,
+                    ApplicantsCount = j.Orders.Count
+                })
+                .OrderByDescending(j => j.PostedAt)
+                .ToListAsync();
         }
     }
 }
