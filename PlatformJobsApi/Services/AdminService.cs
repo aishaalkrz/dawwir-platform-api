@@ -125,5 +125,10 @@ public class AdminService : IAdminService
 
     public Task<AdminTimeSeriesResponse> GetDashboardTimeSeriesAsync(int days, CancellationToken ct = default)
     => _tsRepo.GetLastNDaysAsync(days, ct);
+
+    public Task<List<AdminTopCompanyDto>> GetTopCompaniesAsync(int top = 5, CancellationToken ct = default)
+    {
+       return  _dashboardRepo.GetTopCompaniesAsync(top, ct);
+    }
     #endregion
 }

@@ -6,7 +6,8 @@
      string Email,
      bool IsActive,
      DateTime CreatedAt,
-     string NationalStatus
+     string NationalStatus,
+     string avatarUrl
  );
 
     public record AdminUserDetailDto(

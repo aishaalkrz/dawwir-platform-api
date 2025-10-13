@@ -44,3 +44,12 @@ public sealed class AdminDashboardSummaryDto
     // جديد:
     public RolesBreakdownDto? rolesBreakdown { get; set; }
 }
+
+public sealed class AdminTopCompanyDto
+{
+    public int CompanyId { get; set; }
+    public string CompanyName { get; set; } = string.Empty;
+    public List<string> Owners { get; set; } = new();
+    public int EmployeesCount { get; set; }
+    public int OpenJobsCount { get; set; }
+}

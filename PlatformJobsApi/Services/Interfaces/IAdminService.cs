@@ -77,4 +77,6 @@ public interface IAdminService
         AdminReviewListRequest req, CancellationToken ct = default);
 
     Task<AdminTimeSeriesResponse> GetDashboardTimeSeriesAsync(int days, CancellationToken ct = default);
+
+    Task<List<AdminTopCompanyDto>> GetTopCompaniesAsync(int top = 5, CancellationToken ct = default);
 }

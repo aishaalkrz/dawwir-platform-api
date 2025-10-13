@@ -491,4 +491,13 @@ public class AdminController : ControllerBase
         var res = await _svc.GetDashboardTimeSeriesAsync(days, ct);
         return Ok(res);
     }
+
+
+
+    [HttpGet("dashboard/top-companies")]
+    public async Task<ActionResult<List<AdminTopCompanyDto>>> TopCompanies([FromQuery] int top = 5, CancellationToken ct = default)
+    {
+        var list = await _svc.GetTopCompaniesAsync(top, ct);
+        return Ok(list);
+    }
 }
