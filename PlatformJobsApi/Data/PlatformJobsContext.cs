@@ -102,6 +102,7 @@ public partial class PlatformJobsContext : DbContext
 
             entity.Property(x => x.CompanyStatus)
                 .HasColumnName("company_status")
+                  .HasDefaultValue("Active")
                 .HasMaxLength(30);
 
             entity.HasIndex(x => new { x.CompanyStatus, x.CompanyName })

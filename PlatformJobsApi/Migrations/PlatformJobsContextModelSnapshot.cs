@@ -72,8 +72,10 @@ namespace PlatformJobsApi.Migrations
 
                     b.Property<string>("CompanyStatus")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("Active")
                         .HasColumnName("company_status");
 
                     b.Property<string>("Description")
