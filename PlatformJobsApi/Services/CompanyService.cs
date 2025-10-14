@@ -757,15 +757,18 @@ namespace PlatformJobsApi.Services
             if (review == null)
                 return null;
 
+            var user = review.User;
+            var profile = user?.UserProfile;
+
             return new CompanyReviewDto
             {
                 ReviewId = review.ReviewId,
                 Rating = review.Rating ?? 0,
-                ReviewText = review.ReviewText ?? "",
+                ReviewText = review.ReviewText ?? string.Empty,
                 CreatedAt = review.CreatedAt,
                 UserId = review.UserId,
-                UserFullName = review.User.FullName,
-                UserProfilePhoto = review.User.UserProfile?.ProfilePhoto
+                UserFullName = user?.FullName ?? string.Empty,
+                UserProfilePhoto = profile?.ProfilePhoto
             };
         }
 
