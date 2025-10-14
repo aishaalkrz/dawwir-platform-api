@@ -246,25 +246,84 @@ namespace PlatformJobsApi.Repositories
         // =====================================================
         // تفاصيل الشركة الكاملة
         // =====================================================
-
         public async Task<CompanyDetailDto?> GetCompanyFullDetailsAsync(int companyId)
         {
-            var company = await _context.Companies
-                .Include(c => c.CompanyReviews)
-                    .ThenInclude(r => r.User)
-                        .ThenInclude(u => u.UserProfile)
-                .Include(c => c.Jobs.Where(j => j.JobStatus == "Active"))
-                .FirstOrDefaultAsync(c => c.CompanyId == companyId);
+            // 1) معلومات الشركة الأساسية (بدون Includes)
+            var baseCompany = await _context.Companies
+                .AsNoTracking()
+                .Where(c => c.CompanyId == companyId)
+                .Select(c => new
+                {
+                    c.CompanyId,
+                    c.CompanyName,
+                    c.Industry,
+                    c.Description,
+                    c.Email,
+                    c.Phone,
+                    c.Website,
+                    c.AddressCity,
+                    c.AddressState,
+                    c.AddressCountry,
+                    c.LogoUrl,
+                    c.SizeRange,
+                    c.FoundedYear
+                })
+                .FirstOrDefaultAsync();
 
-            if (company == null)
-                return null;
+            if (baseCompany == null) return null;
 
-            // حساب إحصائيات التقييم
-            var ratingStats = await GetCompanyRatingStatsAsync(companyId);
+            // 2) TeamCount (عدد أعضاء الفريق المميّزين حسب UserId)
+            var teamCount = await _context.CompanyUsers
+                .AsNoTracking()
+                .Where(cu => cu.CompanyId == companyId)
+                .Select(cu => cu.UserId)
+                .Distinct()
+                .CountAsync();
 
-            // المراجعات
-            var reviews = company.CompanyReviews
+            // 3) JobsCount (عدد الوظائف النشطة)
+            var jobsCount = await _context.Jobs
+                .AsNoTracking()
+                .Where(j => j.CompanyId == companyId && j.JobStatus == "Active") // <-- وحّد الحالة
+                .CountAsync();
+
+            // 4) إحصائيات التقييم (Average + توزيع النجوم)
+            var ratings = await _context.CompanyReviews
+                .AsNoTracking()
+                .Where(r => r.CompanyId == companyId && r.Rating.HasValue)
+                .Select(r => r.Rating!.Value)
+                .ToListAsync();
+
+            var ratingStats = new CompanyRatingStatsDto();
+            if (ratings.Count > 0)
+            {
+                ratingStats.AverageRating = Math.Round((decimal)ratings.Average(), 1);
+                ratingStats.TotalReviews = ratings.Count;
+                ratingStats.FiveStarsCount = ratings.Count(v => v == 5);
+                ratingStats.FourStarsCount = ratings.Count(v => v == 4);
+                ratingStats.ThreeStarsCount = ratings.Count(v => v == 3);
+                ratingStats.TwoStarsCount = ratings.Count(v => v == 2);
+                ratingStats.OneStarCount = ratings.Count(v => v == 1);
+            }
+            else
+            {
+                ratingStats = new CompanyRatingStatsDto
+                {
+                    AverageRating = 0,
+                    TotalReviews = 0,
+                    FiveStarsCount = 0,
+                    FourStarsCount = 0,
+                    ThreeStarsCount = 0,
+                    TwoStarsCount = 0,
+                    OneStarCount = 0
+                };
+            }
+
+            // 5) المراجعات (مثال: آخر 20 مراجعة)
+            var reviews = await _context.CompanyReviews
+                .AsNoTracking()
+                .Where(r => r.CompanyId == companyId)
                 .OrderByDescending(r => r.CreatedAt)
+                .Take(20)
                 .Select(r => new CompanyReviewDto
                 {
                     ReviewId = r.ReviewId,
@@ -275,32 +334,60 @@ namespace PlatformJobsApi.Repositories
                     UserFullName = r.User.FullName,
                     UserProfilePhoto = r.User.UserProfile.ProfilePhoto
                 })
-                .ToList();
+                .ToListAsync();
 
-            // الوظائف النشطة
-            var activeJobs = await GetCompanyActiveJobsAsync(companyId);
+            // 6) الوظائف النشطة
+            var activeJobs = await _context.Jobs
+                .AsNoTracking()
+                .Where(j => j.CompanyId == companyId && j.JobStatus == "Open") // <-- وحّد الحالة
+                .OrderByDescending(j => j.PostedAt)
+                .Select(j => new CompanyJobDto
+                {
+                    JobId = j.JobId,
+                    Title = j.Title,
+                    JobType = j.JobType,
+                    ExperienceLevel = j.ExperienceLevel,
+                    IsRemote = j.IsRemote,
+                    SalaryMin = j.SalaryMin,
+                    SalaryMax = j.SalaryMax,
+                    AddressCity = j.LocationCity ?? "",
+                    AddressState = j.LocationState ?? "",
+                    PostedAt = j.PostedAt,
+                    JobDeadline = j.JobDeadline,
+                    // عدّ المتقدمين بدون تحميل Orders:
+                    ApplicantsCount = _context.Orders.Count(o => o.JobId == j.JobId)
+                })
+                .ToListAsync();
 
-            return new CompanyDetailDto
+            // 7) بناء الـ DTO النهائي
+            var dto = new CompanyDetailDto
             {
-                CompanyId = company.CompanyId,
-                CompanyName = company.CompanyName,
-                Industry = company.Industry ?? "",
-                Description = company.Description ?? "",
-                Email = company.Email,
-                Phone = company.Phone ?? "",
-                Website = company.Website ?? "",
-                AddressCity = company.AddressCity ?? "",
-                AddressState = company.AddressState ?? "",
-                AddressCountry = company.AddressCountry ?? "",
-                LogoUrl = company.LogoUrl ?? "",
-                SizeRange = company.SizeRange,
-                FoundedYear = company.FoundedYear,
+                CompanyId = baseCompany.CompanyId,
+                CompanyName = baseCompany.CompanyName,
+                Industry = baseCompany.Industry,
+                Description = baseCompany.Description,
+                Email = baseCompany.Email,
+                Phone = baseCompany.Phone,
+                Website = baseCompany.Website,
+                AddressCity = baseCompany.AddressCity,
+                AddressState = baseCompany.AddressState,
+                AddressCountry = baseCompany.AddressCountry,
+                LogoUrl = baseCompany.LogoUrl,
+                SizeRange = baseCompany.SizeRange,
+                FoundedYear = baseCompany.FoundedYear,
+
+                // ملخصات
+                JobsCount = jobsCount,
+                TeamCount = teamCount,
+
+                // تفاصيل
                 RatingStats = ratingStats,
                 Reviews = reviews,
                 ActiveJobs = activeJobs
             };
-        }
 
+            return dto;
+        }
         // =====================================================
         // إحصائيات التقييمات
         // =====================================================
@@ -423,7 +510,7 @@ namespace PlatformJobsApi.Repositories
         public async Task<List<CompanyJobDto>> GetCompanyActiveJobsAsync(int companyId)
         {
             return await _context.Jobs
-                .Where(j => j.CompanyId == companyId && j.JobStatus == "Active")
+                .Where(j => j.CompanyId == companyId && j.JobStatus == "Open")
                 .Select(j => new CompanyJobDto
                 {
                     JobId = j.JobId,

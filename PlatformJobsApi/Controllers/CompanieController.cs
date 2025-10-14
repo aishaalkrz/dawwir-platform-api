@@ -254,27 +254,20 @@ namespace PlatformJobsApi.Controllers
         /// الحصول على تفاصيل شركة كاملة مع التقييمات والوظائف (عامة)
         /// GET: api/companie/{companyId}/details
         /// </summary>
+        // Controller
         [HttpGet("{companyId:int}/details")]
         [AllowAnonymous]
         [ProducesResponseType(typeof(ApiResponse<CompanyDetailDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<ActionResult<ApiResponse<CompanyDetailDto>>> GetCompanyFullDetails(int companyId)
         {
-            try
-            {
-                var company = await _companyService.GetCompanyFullDetailsAsync(companyId);
+            var dto = await _companyService.GetCompanyFullDetailsAsync(companyId);
+            if (dto == null)
+                return NotFound(ApiResponse<CompanyDetailDto>.Fail("الشركة غير موجودة"));
 
-                if (company == null)
-                    return NotFound(ApiResponse<CompanyDetailDto>.Fail("الشركة غير موجودة"));
-
-                return Ok(ApiResponse<CompanyDetailDto>.Ok(company));
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError,
-                    ApiResponse<CompanyDetailDto>.Fail("حدث خطأ في الخادم"));
-            }
+            return Ok(ApiResponse<CompanyDetailDto>.Ok(dto));
         }
+
 
         /// <summary>
         /// الحصول على وظائف الشركة النشطة (عامة)
