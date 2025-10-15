@@ -9,6 +9,7 @@ using PlatformJobsApi.Auth;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Admin;
 using PlatformJobsApi.Hubs;
+using PlatformJobsApi.Middlewares;
 using PlatformJobsApi.Repositories;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services;
@@ -172,6 +173,9 @@ builder.Services.AddScoped<IAdminService, AdminService>();
 builder.Services.AddScoped<IAdminDashboardRepository, AdminDashboardRepository>();
 
 builder.Services.AddScoped<IAdminTimeSeriesRepository, AdminTimeSeriesRepository>();
+// Program.cs أو Startup.cs
+builder.Services.AddScoped<IProfileCompletenessService, ProfileCompletenessService>();
+
 
 
 builder.Services.AddAutoMapper(cfg =>
@@ -191,7 +195,7 @@ if (app.Environment.IsDevelopment())
         c.RoutePrefix = "swagger";
     });
 }
-
+app.UseMiddleware<ExceptionMiddleware>();
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();

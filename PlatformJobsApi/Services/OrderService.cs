@@ -10,15 +10,18 @@ public class OrderService : IOrderService
     private readonly IOrderRepository _orderRepo;
     private readonly PlatformJobsContext _db;
     private readonly INotificationService _notificationService;
+    private readonly IProfileCompletenessService _completeness;
 
     public OrderService(
         IOrderRepository orderRepo,
         PlatformJobsContext db,
-        INotificationService notificationService)
+        INotificationService notificationService,
+        IProfileCompletenessService completeness)
     {
         _orderRepo = orderRepo;
         _db = db;
         _notificationService = notificationService;
+        _completeness = completeness;
     }
 
     // ==============================
@@ -26,6 +29,9 @@ public class OrderService : IOrderService
     // ==============================
     public async Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto)
     {
+
+        await _completeness.EnsureCanApplyAsync(userId);
+
         if (await _orderRepo.HasAppliedAsync(userId, dto.JobId))
             throw new InvalidOperationException("ALREADY_APPLIED");
 

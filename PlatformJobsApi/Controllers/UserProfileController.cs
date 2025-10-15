@@ -13,11 +13,13 @@ namespace PlatformJobsApi.Controllers
     {
         private readonly IUserProfileService _service;
         private readonly IWebHostEnvironment _env;
+        private readonly IProfileCompletenessService _completeness;
 
-        public UserProfileController(IUserProfileService service, IWebHostEnvironment env)
+        public UserProfileController(IUserProfileService service, IWebHostEnvironment env, IProfileCompletenessService completeness)
         {
             _service = service;
             _env = env;
+            _completeness = completeness;
         }
 
         // ===================== Helpers =====================
@@ -71,6 +73,16 @@ namespace PlatformJobsApi.Controllers
         {
             var id = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
             return int.TryParse(id, out var n) ? n : null;
+        }
+
+        [HttpGet("completeness")]
+        public async Task<ActionResult<ProfileCompletenessDto>> GetCompleteness(CancellationToken ct)
+        {
+            var uid = GetCurrentUserId();
+            if (uid is null) return Unauthorized(ApiResponse<string>.Fail("Unauthenticated."));
+
+            var dto = await _completeness.GetForUserAsync(uid.Value, ct);
+            return Ok(dto); // DTO خام كما يتوقع الفرونت
         }
 
         // ===================== ME =====================
