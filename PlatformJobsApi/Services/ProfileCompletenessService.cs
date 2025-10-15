@@ -46,7 +46,7 @@ namespace PlatformJobsApi.Services
 
             int skillsCount = skills?.Count ?? 0;
             int langsCount = langs?.Count ?? 0;
-            bool hasSkills = skillsCount >= 3;   // على الأقل 3 مهارات
+            bool hasSkills = skillsCount >= 2;   // على الأقل 2 مهارات
             bool hasLangs = langsCount >= 1;   // على الأقل لغة واحدة
 
             if (!hasAddress) missing.Add("address");
