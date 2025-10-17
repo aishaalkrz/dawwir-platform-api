@@ -128,6 +128,10 @@ public class AuthService : IAuthService
         if (!request.NationalNumber.All(char.IsDigit))
             throw new Exception("National number must contain digits only.");
 
+
+        if (!request.Email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Email must be a Gmail address.");
+
         if (await _userRepository.EmailExistsAsync(request.Email))
             throw new Exception("Email already registered.");
         if (await _userRepository.NationalNumberExistsAsync(request.NationalNumber))
@@ -136,6 +140,7 @@ public class AuthService : IAuthService
             throw new Exception("Company name already exists.");
         if (await _companyRepository.EmailExistsAsync(request.Email))
             throw new Exception("Company email already exists.");
+
 
         var user = new User
         {
