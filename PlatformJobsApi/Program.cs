@@ -21,6 +21,18 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 
+if (args.Length > 0 && args[0].StartsWith("provision", StringComparison.OrdinalIgnoreCase))
+{
+    if (args[0] is not ("provision-demo" or "provision-admin"))
+    {
+        Console.Error.WriteLine("Unknown provisioning command.");
+        Environment.ExitCode = 1;
+        return;
+    }
+    Environment.ExitCode = await PlatformJobsApi.Tools.AccountProvisioning.RunAsync(args);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // ================ Controllers ================
