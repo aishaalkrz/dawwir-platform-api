@@ -1,3 +1,4 @@
+﻿using PlatformJobsApi.Services.Files;
 using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Orders;
@@ -7,6 +8,7 @@ using PlatformJobsApi.Services.Interfaces;
 
 public class OrderService : IOrderService
 {
+    private readonly ProfileFileStore _files;
     private readonly IOrderRepository _orderRepo;
     private readonly PlatformJobsContext _db;
     private readonly INotificationService _notificationService;
@@ -16,12 +18,13 @@ public class OrderService : IOrderService
         IOrderRepository orderRepo,
         PlatformJobsContext db,
         INotificationService notificationService,
-        IProfileCompletenessService completeness)
+        IProfileCompletenessService completeness, ProfileFileStore files)
     {
         _orderRepo = orderRepo;
         _db = db;
         _notificationService = notificationService;
         _completeness = completeness;
+        _files = files;
     }
 
     // ==============================
@@ -30,6 +33,9 @@ public class OrderService : IOrderService
     public async Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto)
     {
 
+        if (!string.IsNullOrEmpty(dto.ResumePath) &&
+            (!_files.Owns(userId, dto.ResumePath) || !_files.Exists(userId, dto.ResumePath)))
+            throw new ArgumentException("Invalid or unowned resume identifier. Upload a new resume first.");
         await _completeness.EnsureCanApplyAsync(userId);
 
         if (await _orderRepo.HasAppliedAsync(userId, dto.JobId))

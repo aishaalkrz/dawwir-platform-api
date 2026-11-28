@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using PlatformJobsApi.Services.Files;
+using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.DTOs.Auth.Login; // لاستخدام RoleDto في التحقق
 using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
@@ -440,12 +441,13 @@ namespace PlatformJobsApi.Services
             Directory.CreateDirectory(folder);
 
             // اسم ملف فريد
-            var fileName = $"{Guid.NewGuid():N}{ext}";
+            var validatedImage = FileContentValidator.Image(await FileContentValidator.ReadAsync(file, maxSize), ext);
+            var fileName = $"{Guid.NewGuid():N}.png";
             var fullPath = Path.Combine(folder, fileName);
 
             // حفظ الملف
             using (var stream = System.IO.File.Create(fullPath))
-                await file.CopyToAsync(stream);
+                await stream.WriteAsync(validatedImage);
 
             // مسار نسبي يمكن عرضه مباشرة عبر StaticFiles
             var relativeUrl = $"/uploads/logos/{fileName}";

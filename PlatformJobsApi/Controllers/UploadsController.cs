@@ -1,32 +1,25 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PlatformJobsApi.Helpers;
+using PlatformJobsApi.Services.Files;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
-public class UploadsController : ControllerBase
+public class UploadsController(ProfileFileStore files, ProfileAccess access) : ControllerBase
 {
-    private readonly IWebHostEnvironment _env;
-    public UploadsController(IWebHostEnvironment env) => _env = env;
-
     [HttpPost("resume")]
-    [Authorize]
+    [RequestSizeLimit(21 * 1024 * 1024)]
     public async Task<IActionResult> UploadResume(IFormFile file)
     {
-        if (file == null || file.Length == 0)
-            return BadRequest(new { message = "لم يتم اختيار ملف." });
-
-        var uploadsDir = Path.Combine(_env.WebRootPath, "uploads", "resumes");
-        Directory.CreateDirectory(uploadsDir);
-
-        var fileName = $"{Guid.NewGuid()}{Path.GetExtension(file.FileName)}";
-        var filePath = Path.Combine(uploadsDir, fileName);
-
-        using (var stream = System.IO.File.Create(filePath))
+        var userId = User.GetUserId();
+        if (userId == null) return Unauthorized();
+        if (!await access.IsActiveAsync(userId.Value)) return Forbid();
+        try
         {
-            await file.CopyToAsync(stream);
+            var reference = await files.SaveResumeAsync(userId.Value, file);
+            return Ok(new { path = reference });
         }
-
-        var relativePath = $"/uploads/resumes/{fileName}";
-        return Ok(new { path = relativePath });
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
     }
 }
