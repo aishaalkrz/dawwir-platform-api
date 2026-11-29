@@ -41,13 +41,15 @@ var sentinel = Path.Combine(temporary, "sentinel.txt");
 await File.WriteAllTextAsync(sentinel, "preserve");
 await File.WriteAllTextAsync(Path.Combine(webroot, "uploads", "resumes", "legacy.pdf"), "legacy fixture");
 var securityReadFailures = new SecurityReadFailureInterceptor();
-await using var db = new PlatformJobsContext(new DbContextOptionsBuilder<PlatformJobsContext>().UseSqlServer(connection.ConnectionString).AddInterceptors(securityReadFailures).Options);
+var accountWriteFailures = new AccountWriteFailureInterceptor();
+await using var db = new PlatformJobsContext(new DbContextOptionsBuilder<PlatformJobsContext>().UseSqlServer(connection.ConnectionString).AddInterceptors(securityReadFailures, accountWriteFailures).Options);
 await db.Database.OpenConnectionAsync();
 await using (var check = db.Database.GetDbConnection().CreateCommand())
 {
     check.CommandText = "SELECT DB_NAME()";
     if ((string?)await check.ExecuteScalarAsync() != "Dawwir_Test") throw new InvalidOperationException("Wrong test database.");
 }
+await PasswordResetTransactionChecks.ConcurrentAsync(connection.ConnectionString);
 await using var transaction = await db.Database.BeginTransactionAsync();
 var initialUsers = await db.Users.CountAsync();
 var initialOrders = await db.Orders.CountAsync();
@@ -245,6 +247,7 @@ try
     Console.WriteLine("ALL DW-5.3 TARGETED CHECKS PASSED");
     await JwtAccountSecurityChecks.RunAsync(client, db, app.Services, key, securityReadFailures);
     await SignalRSecurityChecks.RunAsync(client, db, app.Services, key, securityReadFailures);
+    await PasswordResetTransactionChecks.RunAsync(client, db, accountWriteFailures);
 }
 finally
 {

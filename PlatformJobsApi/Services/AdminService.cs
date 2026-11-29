@@ -1,4 +1,5 @@
-﻿using PlatformJobsApi.DTOs.Admin;
+﻿using PlatformJobsApi.Helpers;
+using PlatformJobsApi.DTOs.Admin;
 using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services.Interfaces;
 
@@ -9,6 +10,7 @@ namespace PlatformJobsApi.Services;
 /// </summary>
 public class AdminService : IAdminService
 {
+    private readonly IHttpContextAccessor _http;
     private readonly IAdminDashboardRepository _dashboardRepo;
     private readonly IAdminUserRepository _userRepo;
     private readonly IAdminCompanyRepository _companyRepo;
@@ -25,8 +27,9 @@ public class AdminService : IAdminService
         IAdminJobRepository jobRepo,
         IAdminOrderRepository orderRepo,
         IAdminReviewRepository reviewRepo,
-        IAdminTimeSeriesRepository tsRepo)
+        IAdminTimeSeriesRepository tsRepo, IHttpContextAccessor http)
     {
+        _http = http;
         _dashboardRepo = dashboardRepo;
         _userRepo = userRepo;
         _companyRepo = companyRepo;
@@ -53,13 +56,13 @@ public class AdminService : IAdminService
         => _userRepo.GetUserAsync(userId, ct);
 
     public Task<bool> ActivateUserAsync(AdminUserActivateCommand cmd, CancellationToken ct = default)
-        => _userRepo.ActivateAsync(cmd.UserId, ct);
+        => _userRepo.ActivateAsync(cmd.UserId, ct, _http.HttpContext?.User.GetUserId());
 
     public Task<bool> DeactivateUserAsync(AdminUserDeactivateCommand cmd, CancellationToken ct = default)
-        => _userRepo.DeactivateAsync(cmd.UserId, cmd.Reason, ct);
+        => _userRepo.DeactivateAsync(cmd.UserId, cmd.Reason, ct, _http.HttpContext?.User.GetUserId());
 
     public Task<bool> HardDeleteUserAsync(AdminUserHardDeleteCommand cmd, CancellationToken ct = default)
-        => _userRepo.HardDeleteAsync(cmd.UserId, ct);
+        => _userRepo.HardDeleteAsync(cmd.UserId, ct, _http.HttpContext?.User.GetUserId());
 
     #endregion
 

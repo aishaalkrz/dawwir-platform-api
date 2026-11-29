@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using PlatformJobsApi.Models;
+using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Admin;
 using PlatformJobsApi.Repositories.Interfaces;
@@ -105,33 +106,51 @@ namespace PlatformJobsApi.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
-        public async Task<bool> ActivateAsync(int userId, CancellationToken ct)
+        public async Task<bool> ActivateAsync(int userId, CancellationToken ct, int? actorUserId = null)
         {
             var u = await _db.Users.FirstOrDefaultAsync(x => x.UserId == userId, ct);
             if (u is null) return false;
             u.IsActive = true;
             u.DeactivatedAt = null;
             u.DeactivateReason = null;
+            _db.UsersAudits.Add(new UsersAudit
+            {
+                UserId = actorUserId,
+                Action = $"Activate Account (By Admin) -> TargetUserId={userId}",
+                OccurredAt = DateTime.UtcNow
+            });
             await _db.SaveChangesAsync(ct);
             return true;
         }
 
-        public async Task<bool> DeactivateAsync(int userId, string? reason, CancellationToken ct)
+        public async Task<bool> DeactivateAsync(int userId, string? reason, CancellationToken ct, int? actorUserId = null)
         {
             var u = await _db.Users.FirstOrDefaultAsync(x => x.UserId == userId, ct);
             if (u is null) return false;
             u.IsActive = false;
             u.DeactivatedAt = DateTime.UtcNow;
             u.DeactivateReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+            _db.UsersAudits.Add(new UsersAudit
+            {
+                UserId = actorUserId,
+                Action = $"Deactivate Account (By Admin) -> TargetUserId={userId}",
+                OccurredAt = DateTime.UtcNow
+            });
             await _db.SaveChangesAsync(ct);
             return true;
         }
 
-        public async Task<bool> HardDeleteAsync(int userId, CancellationToken ct)
+        public async Task<bool> HardDeleteAsync(int userId, CancellationToken ct, int? actorUserId = null)
         {
             var u = await _db.Users.FirstOrDefaultAsync(x => x.UserId == userId, ct);
             if (u is null) return false;
             _db.Users.Remove(u);
+            _db.UsersAudits.Add(new UsersAudit
+            {
+                UserId = actorUserId == userId ? null : actorUserId,
+                Action = $"Hard Delete Account (By Admin) -> TargetUserId={userId}",
+                OccurredAt = DateTime.UtcNow
+            });
             await _db.SaveChangesAsync(ct);
             return true;
         }
