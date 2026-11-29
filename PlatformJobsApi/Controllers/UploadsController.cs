@@ -1,3 +1,4 @@
+﻿using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.Helpers;
@@ -8,6 +9,7 @@ using PlatformJobsApi.Services.Files;
 [Route("api/[controller]")]
 public class UploadsController(ProfileFileStore files, ProfileAccess access) : ControllerBase
 {
+    [EnableRateLimiting("upload")]
     [HttpPost("resume")]
     [RequestSizeLimit(21 * 1024 * 1024)]
     public async Task<IActionResult> UploadResume(IFormFile file)
@@ -20,6 +22,6 @@ public class UploadsController(ProfileFileStore files, ProfileAccess access) : C
             var reference = await files.SaveResumeAsync(userId.Value, file);
             return Ok(new { path = reference });
         }
-        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = SafeErrors.Message(ex, HttpContext) }); }
     }
 }

@@ -22,12 +22,14 @@ namespace PlatformJobsApi.Middlewares
             }
             catch (Exception ex)
             {
+                if (context.Response.HasStarted) throw;
                 await HandleExceptionAsync(context, ex);
             }
         }
 
         private async Task HandleExceptionAsync(HttpContext context, Exception ex)
         {
+            context.Response.Clear();
             context.Response.ContentType = "application/json";
 
             // حالة خاصة: اكتمال الملف الشخصي
@@ -53,7 +55,7 @@ namespace PlatformJobsApi.Middlewares
                 _ => (int)HttpStatusCode.InternalServerError
             };
 
-            var response = ApiResponse<string>.Fail(ex.Message);
+            var response = ApiResponse<string>.Fail(SafeErrors.Message(ex, context));
             var result = JsonSerializer.Serialize(response);
             await context.Response.WriteAsync(result);
         }

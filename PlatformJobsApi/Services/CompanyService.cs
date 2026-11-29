@@ -621,7 +621,7 @@ namespace PlatformJobsApi.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "خطأ أثناء إضافة التقييم للشركة {CompanyId}", reviewDto.CompanyId);
+                PlatformJobsApi.Helpers.SafeErrors.Log(_logger, ex);
                 return new ApiResponse<CompanyReviewDto>
                 {
                     Success = false,
@@ -679,7 +679,7 @@ namespace PlatformJobsApi.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "خطأ أثناء تحديث التقييم {ReviewId}", reviewDto.ReviewId);
+                PlatformJobsApi.Helpers.SafeErrors.Log(_logger, ex);
                 return new ApiResponse<CompanyReviewDto>
                 {
                     Success = false,
@@ -723,7 +723,7 @@ namespace PlatformJobsApi.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "خطأ أثناء حذف التقييم {ReviewId}", reviewId);
+                PlatformJobsApi.Helpers.SafeErrors.Log(_logger, ex);
                 return new ApiResponse<bool>
                 {
                     Success = false,

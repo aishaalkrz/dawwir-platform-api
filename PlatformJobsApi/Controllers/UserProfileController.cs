@@ -1,4 +1,5 @@
-﻿using PlatformJobsApi.Services.Files;
+﻿using Microsoft.AspNetCore.RateLimiting;
+using PlatformJobsApi.Services.Files;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -163,6 +164,7 @@ namespace PlatformJobsApi.Controllers
         // ===================== Uploads =====================
         // POST /api/profiles/{userId}/photo-upload
         [Authorize]
+        [EnableRateLimiting("upload")]
         [HttpPost("{userId:int}/photo-upload")]
         [RequestSizeLimit(11 * 1024 * 1024)] // 10MB file plus multipart overhead
         public async Task<IActionResult> UploadPhoto(int userId, IFormFile? file)
@@ -177,11 +179,12 @@ namespace PlatformJobsApi.Controllers
                 await _service.UpdateProfilePhotoAsync(userId, reference);
                 return Ok(ApiResponse<object>.Ok(new { url = reference }));
             }
-            catch (ArgumentException ex) { return BadRequest(ApiResponse<string>.Fail(ex.Message)); }
+            catch (ArgumentException ex) { return BadRequest(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext))); }
         }
 
         // POST /api/profiles/{userId}/resume-upload
         [Authorize]
+        [EnableRateLimiting("upload")]
         [HttpPost("{userId:int}/resume-upload")]
         [RequestSizeLimit(21 * 1024 * 1024)] // 20MB file plus multipart overhead
         public async Task<IActionResult> UploadResume(int userId, IFormFile? file)
@@ -196,7 +199,7 @@ namespace PlatformJobsApi.Controllers
                 await _service.UpdateResumeAsync(userId, new UpdateResumeDto { ResumePath = reference });
                 return Ok(ApiResponse<object>.Ok(new { url = reference }));
             }
-            catch (ArgumentException ex) { return BadRequest(ApiResponse<string>.Fail(ex.Message)); }
+            catch (ArgumentException ex) { return BadRequest(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext))); }
         }
     }
 }

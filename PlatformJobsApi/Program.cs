@@ -1,5 +1,4 @@
-﻿using PlatformJobsApi.Services.Files;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using PlatformJobsApi.Auth;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Admin;
+using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Hubs;
 using PlatformJobsApi.Middlewares;
 using PlatformJobsApi.Repositories;
@@ -16,6 +16,7 @@ using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services;
 using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Services.Auth.Interfaces;
+using PlatformJobsApi.Services.Files;
 using PlatformJobsApi.Services.Interfaces;
 using PlatformJobsApi.Services.Realtime;
 using System.IdentityModel.Tokens.Jwt;
@@ -37,7 +38,10 @@ if (args.Length > 0 && args[0].StartsWith("provision", StringComparison.OrdinalI
 var builder = WebApplication.CreateBuilder(args);
 
 // ================ Controllers ================
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddSafeModelState();
+
+builder.Services.AddSecurityRateLimits(builder.Configuration);
 
 // ================ CORS ================
 builder.Services.AddCors(options =>
@@ -227,6 +231,7 @@ app.UseRouting();
 app.UseCors("AllowFrontend");
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // app.UseGlobalExceptionHandler();

@@ -1,4 +1,10 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
+using PlatformJobsApi.Middlewares;
+using System.Diagnostics;
+using System.Net.Mail;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.DTOs.Auth.Delete;
 using PlatformJobsApi.DTOs.Auth.Forget_Password;
@@ -18,6 +24,7 @@ public class AuthController : ControllerBase
         _authService = authService;
     }
 
+    [EnableRateLimiting("registration")]
     [HttpPost("register-user")]
     public async Task<IActionResult> RegisterUser([FromBody] RegisterUserRequest request)
     {
@@ -28,10 +35,11 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { error = ex.Message });
+            return BadRequest(new { error = SafeErrors.Message(ex, HttpContext) });
         }
     }
 
+    [EnableRateLimiting("registration")]
     [HttpPost("register-company")]
     public async Task<IActionResult> RegisterCompany([FromBody] RegisterCompanyRequest request)
     {
@@ -42,10 +50,11 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return BadRequest(new { message = SafeErrors.Message(ex, HttpContext) });
         }
     }
 
+    [EnableRateLimiting("login")]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequestDto request)
     {
@@ -60,38 +69,42 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            return StatusCode(500, ApiResponse<string>.Fail("Something went wrong: " + ex.Message));
+            SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
+            return StatusCode(500, ApiResponse<string>.Fail("Unexpected server error."));
         }
     }
 
+    [EnableRateLimiting("recovery")]
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
     {
         if (!ModelState.IsValid)
             return ValidationProblem(ModelState);
 
+        var email = request.Email?.Trim();
+        if (string.IsNullOrEmpty(email) || email.Length > 255 || !MailAddress.TryCreate(email, out var address) || address.Address != email)
+            return BadRequest(new { code = "INVALID_EMAIL", message = "Invalid email format." });
+
+        var settings = HttpContext.RequestServices.GetRequiredService<IOptions<SecurityRateLimitOptions>>().Value;
+        var started = Stopwatch.GetTimestamp();
+        var minimum = settings.RecoveryMinimumMilliseconds + RandomNumberGenerator.GetInt32(settings.RecoveryJitterMilliseconds + 1);
         try
         {
             await _authService.ForgotPasswordAsync(request);
-            return Ok(new { code = "RESET_SENT", message = "Password reset email sent." });
         }
         catch (Exception ex)
         {
-            var msg = ex.Message ?? string.Empty;
-
-            if (msg.Contains("not found", StringComparison.OrdinalIgnoreCase))
-                return NotFound(new { code = "EMAIL_NOT_FOUND", message = "Email not found." });
-
-            if (msg.Contains("Invalid email format", StringComparison.OrdinalIgnoreCase))
-                return BadRequest(new { code = "INVALID_EMAIL", message = "Invalid email format." });
-
-            if (msg.Contains("inactive", StringComparison.OrdinalIgnoreCase))
-                return BadRequest(new { code = "USER_INACTIVE", message = "User is inactive." });
-
-            return StatusCode(500, new { code = "INTERNAL_ERROR", message = "Unexpected server error." });
+            SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILogger<AuthController>>(), ex, HttpContext);
         }
+        finally
+        {
+            var remaining = TimeSpan.FromMilliseconds(minimum) - Stopwatch.GetElapsedTime(started);
+            if (remaining > TimeSpan.Zero) await Task.Delay(remaining, HttpContext.RequestAborted);
+        }
+        return Ok(new { code = "RESET_SENT", message = "If the account is eligible, a password reset email will be sent." });
     }
 
+    [EnableRateLimiting("reset")]
     [HttpPost("reset-password")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
@@ -105,15 +118,15 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            var msg = ex.Message ?? string.Empty;
+            var msg = SafeErrors.Message(ex, HttpContext) ?? string.Empty;
 
-            if (msg.Contains("Token invalid or expired", StringComparison.OrdinalIgnoreCase))
+            if (msg == "Token invalid or expired.")
                 return BadRequest(new { code = "TOKEN_INVALID_OR_EXPIRED", message = "Token invalid or expired." });
 
-            if (msg.Contains("User not found", StringComparison.OrdinalIgnoreCase))
+            if (msg == "User not found.")
                 return NotFound(new { code = "USER_NOT_FOUND", message = "User not found." });
 
-            if (msg.Contains("Password must be strong", StringComparison.OrdinalIgnoreCase))
+            if (msg == "Password must be strong (uppercase, lowercase, number, special character).")
                 return BadRequest(new { code = "WEAK_PASSWORD", message = "Password must be strong." });
 
             return StatusCode(500, new { code = "INTERNAL_ERROR", message = "Unexpected server error." });
@@ -134,7 +147,7 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(ApiResponse<string>.Fail(ex.Message));
+            return BadRequest(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext)));
         }
     }
 
@@ -152,7 +165,7 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(ApiResponse<string>.Fail(ex.Message));
+            return BadRequest(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext)));
         }
     }
 
@@ -171,9 +184,9 @@ public class AuthController : ControllerBase
         catch (Exception ex)
         {
             // حالة المالك الوحيد لشركة
-            if (ex.Message.Contains("sole owner", StringComparison.OrdinalIgnoreCase))
+            if (SafeErrors.Message(ex, HttpContext) == "You are the sole owner of one or more companies. Transfer ownership first.")
                 return BadRequest(ApiResponse<string>.Fail("You are the sole owner of one or more companies. Transfer ownership first."));
-            return BadRequest(ApiResponse<string>.Fail(ex.Message));
+            return BadRequest(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext)));
         }
     }
 

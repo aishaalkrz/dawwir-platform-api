@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using PlatformJobsApi.Helpers;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.DTOs.Admin;
 using PlatformJobsApi.Services.Interfaces;
@@ -47,8 +48,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("[GetSummaryAsync] " + ex);
-            _logger.LogError(ex, "خطأ في تحميل ملخص لوحة التحكم");
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }
@@ -71,7 +71,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تحميل قائمة المستخدمين");
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }
@@ -91,7 +91,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تحميل تفاصيل المستخدم {UserId}", userId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }
@@ -116,7 +116,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تفعيل المستخدم {UserId}", cmd.UserId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في العملية" });
         }
     }
@@ -136,14 +136,13 @@ public class AdminController : ControllerBase
             if (!result)
                 return NotFound(new { message = "المستخدم غير موجود" });
 
-            _logger.LogWarning("تم تعطيل المستخدم {UserId} بواسطة الأدمن. السبب: {Reason}",
-                cmd.UserId, cmd.Reason ?? "غير محدد");
+            _logger.LogWarning("Administrator account deactivation completed.");
 
             return Ok(new { success = true, message = "تم تعطيل المستخدم بنجاح" });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تعطيل المستخدم {UserId}", cmd.UserId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في العملية" });
         }
     }
@@ -163,12 +162,12 @@ public class AdminController : ControllerBase
             if (!result)
                 return NotFound(new { message = "المستخدم غير موجود" });
 
-            _logger.LogWarning("تم حذف المستخدم {UserId} نهائياً بواسطة الأدمن", cmd.UserId);
+            _logger.LogWarning("Administrator account deletion completed.");
             return Ok(new { success = true, message = "تم حذف المستخدم نهائياً" });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في حذف المستخدم {UserId}", cmd.UserId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في العملية" });
         }
     }
@@ -191,7 +190,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تحميل قائمة الشركات");
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }
@@ -211,7 +210,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تحميل تفاصيل الشركة {CompanyId}", companyId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }
@@ -238,7 +237,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تغيير حالة الشركة {CompanyId}", cmd.CompanyId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في العملية" });
         }
     }
@@ -261,7 +260,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تحميل قائمة الوظائف");
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }
@@ -282,7 +281,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تحميل تفاصيل الوظيفة {JobId}", jobId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }
@@ -309,7 +308,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تغيير حالة الوظيفة {JobId}", cmd.JobId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في العملية" });
         }
     }
@@ -332,7 +331,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تحميل قائمة الطلبات");
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }
@@ -352,7 +351,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تحميل تفاصيل الطلب {OrderId}", orderId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }
@@ -379,7 +378,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تغيير حالة الطلب {OrderId}", cmd.OrderId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في العملية" });
         }
     }
@@ -406,7 +405,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في جدولة مقابلة للطلب {OrderId}", cmd.OrderId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في العملية" });
         }
     }
@@ -431,7 +430,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تعليم الطلب {OrderId} كموظف", cmd.OrderId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في العملية" });
         }
     }
@@ -456,7 +455,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في رفض الطلب {OrderId}", cmd.OrderId);
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في العملية" });
         }
     }
@@ -479,7 +478,7 @@ public class AdminController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "خطأ في تحميل قائمة التقييمات");
+            SafeErrors.Log(_logger, ex, HttpContext);
             return StatusCode(500, new { message = "حدث خطأ في تحميل البيانات" });
         }
     }

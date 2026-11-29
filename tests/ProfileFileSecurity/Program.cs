@@ -1,3 +1,4 @@
+﻿using PlatformJobsApi.Middlewares;
 using PlatformJobsApi.Services.Realtime;
 using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Services.Auth.Interfaces;
@@ -50,6 +51,7 @@ await using (var check = db.Database.GetDbConnection().CreateCommand())
     if ((string?)await check.ExecuteScalarAsync() != "Dawwir_Test") throw new InvalidOperationException("Wrong test database.");
 }
 await PasswordResetTransactionChecks.ConcurrentAsync(connection.ConnectionString);
+await RateLimitErrorChecks.RunAsync(connection.ConnectionString);
 await using var transaction = await db.Database.BeginTransactionAsync();
 var initialUsers = await db.Users.CountAsync();
 var initialOrders = await db.Orders.CountAsync();
@@ -115,6 +117,10 @@ builder.Services.AddSingleton<NotificationConnections>();
 builder.Services.AddScoped<ProtectedNotificationSender>();
 builder.Services.AddScoped<IRealtimeNotifier, RealtimeNotifier>();
 builder.Services.AddScoped<ProfileFileStore>(); builder.Services.AddScoped<ProfileAccess>();
+// Regression suite exercises many requests; dedicated DW57 host verifies low budgets separately.
+foreach (var policy in new[] { "Login", "Registration", "Recovery", "Reset", "Upload", "UploadIp" })
+    builder.Configuration[$"SecurityRateLimits:{policy}:PermitLimit"] = "100000";
+builder.Services.AddSecurityRateLimits(builder.Configuration);
 builder.Services.AddControllers().AddApplicationPart(typeof(UserProfileController).Assembly);
 JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>
@@ -128,7 +134,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 builder.Services.AddAuthorization(o => o.AddPolicy("CompanyManagerOnly", policy =>
     policy.Requirements.Add(new PlatformJobsApi.Auth.CompanyRoleRequirement(new[] { "Owner", "Recruiter", "HR" }, routeKey: "companyId"))));
 await using var app=builder.Build();
-app.UseMiddleware<PlatformJobsApi.Middlewares.ExceptionMiddleware>(); app.Use(ProfileFileStore.BlockLegacyStaticAccess); app.UseStaticFiles(); app.UseAuthentication(); app.UseAuthorization(); app.MapControllers();
+app.UseMiddleware<PlatformJobsApi.Middlewares.ExceptionMiddleware>(); app.Use(ProfileFileStore.BlockLegacyStaticAccess); app.UseStaticFiles(); app.UseRouting(); app.UseAuthentication(); app.UseRateLimiter(); app.UseAuthorization(); app.MapControllers();
 app.MapHub<PlatformJobsApi.Hubs.NotificationsHub>("/hubs/notifications", o => o.CloseOnAuthenticationExpiration = true);
 await app.StartAsync();
 var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();

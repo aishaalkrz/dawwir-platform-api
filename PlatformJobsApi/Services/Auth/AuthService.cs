@@ -264,8 +264,6 @@ public class AuthService : IAuthService
     // ------------------- Forgot Password (يرفض الحسابات المعطّلة) -------------------
     public async Task<bool> ForgotPasswordAsync(ForgotPasswordRequest request)
     {
-        if (_db.Database.CurrentTransaction != null)
-            throw new InvalidOperationException("Password recovery delivery requires an independent transaction boundary.");
         var email = (request.Email ?? string.Empty).Trim();
 
         try
@@ -280,8 +278,10 @@ public class AuthService : IAuthService
         }
 
         var user = await _userRepository.GetByEmailAsync(email);
-        if (user == null) throw new Exception("Email not found.");
-        if (!user.IsActive) throw new AuthException("ACCOUNT_INACTIVE", "User is inactive.");
+        if (user == null || !user.IsActive) return true;
+        if (_db.Database.CurrentTransaction != null)
+            throw new InvalidOperationException("Password recovery delivery requires an independent transaction boundary.");
+
 
         // إبطال أي توكنات فعّالة سابقة لهذا المستخدم (اختياري لكنه مستحسن)
 
