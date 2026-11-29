@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.SignalR;
+﻿using PlatformJobsApi.Services.Realtime;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Orders;
@@ -22,7 +23,7 @@ namespace PlatformJobsApi.Services
         private readonly PlatformJobsContext _db;
         private readonly INotificationRepository _notifRepo;
         private readonly ICompanyUserRepository _companyUserRepo;
-        private readonly IHubContext<NotificationsHub> _hub;
+        private readonly ProtectedNotificationSender _delivery;
 
         // الأدوار داخل الشركة التي تستقبل إشعار "وصول طلب جديد"
         private static readonly HashSet<string> CompanyRecipientRoles =
@@ -32,12 +33,12 @@ namespace PlatformJobsApi.Services
             PlatformJobsContext db,
             INotificationRepository notifRepo,
             ICompanyUserRepository companyUserRepo,
-            IHubContext<NotificationsHub> hub)
+            ProtectedNotificationSender delivery)
         {
             _db = db;
             _notifRepo = notifRepo;
             _companyUserRepo = companyUserRepo;
-            _hub = hub;
+            _delivery = delivery;
         }
 
         // =============================== إشعار الشركة عند تقديم طلب ===============================
@@ -113,8 +114,7 @@ namespace PlatformJobsApi.Services
             }
 
             // بثّ فوري لمجموعة الشركة
-            await _hub.Clients.Group($"company:{job.CompanyId}")
-                .SendAsync("NewOrderSubmitted", payload);
+            await _delivery.SendCompanyAsync(job.CompanyId, "NewOrderSubmitted", payload);
         }
 
         // =============================== إشعار المتقدم بتغيير حالة طلبه ===============================
@@ -157,11 +157,10 @@ namespace PlatformJobsApi.Services
             await _notifRepo.AddAsync(notif);
 
             // بثّ فوري للمستخدم
-            var userGroup = $"user:{order.UserId}";
             switch (newStatus)
             {
                 case OrderStatuses.UnderReview:
-                    await _hub.Clients.Group(userGroup).SendAsync("OrderUnderReview", new
+                    await _delivery.SendUserAsync(order.UserId, "OrderUnderReview", new
                     {
                         orderId = order.OrderId,
                         note = (string?)null,
@@ -170,7 +169,7 @@ namespace PlatformJobsApi.Services
                     break;
 
                 case OrderStatuses.Interview:
-                    await _hub.Clients.Group(userGroup).SendAsync("InterviewScheduled", new
+                    await _delivery.SendUserAsync(order.UserId, "InterviewScheduled", new
                     {
                         orderId = order.OrderId,
                         interviewAt = order.InterviewAt?.UtcDateTime,
@@ -180,7 +179,7 @@ namespace PlatformJobsApi.Services
                     break;
 
                 case OrderStatuses.Rejected:
-                    await _hub.Clients.Group(userGroup).SendAsync("OrderRejected", new
+                    await _delivery.SendUserAsync(order.UserId, "OrderRejected", new
                     {
                         orderId = order.OrderId,
                         note = (string?)null,
@@ -189,7 +188,7 @@ namespace PlatformJobsApi.Services
                     break;
 
                 case OrderStatuses.Hired:
-                    await _hub.Clients.Group(userGroup).SendAsync("OrderHired", new
+                    await _delivery.SendUserAsync(order.UserId, "OrderHired", new
                     {
                         orderId = order.OrderId,
                         companyId = companyId,
@@ -200,7 +199,7 @@ namespace PlatformJobsApi.Services
                     break;
 
                 default:
-                    await _hub.Clients.Group(userGroup).SendAsync("OrderStatusChanged", new
+                    await _delivery.SendUserAsync(order.UserId, "OrderStatusChanged", new
                     {
                         orderId = order.OrderId,
                         status = newStatus,

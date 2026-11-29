@@ -1,3 +1,4 @@
+using PlatformJobsApi.Services.Realtime;
 using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Services.Auth.Interfaces;
 using System.IdentityModel.Tokens.Jwt;
@@ -108,6 +109,9 @@ builder.Services.AddScoped<ICompanyService, CompanyService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PlatformJobsApi.Auth.CompanyRoleHandler>();
 builder.Services.AddSignalR();
+builder.Services.AddSingleton<NotificationConnections>();
+builder.Services.AddScoped<ProtectedNotificationSender>();
+builder.Services.AddScoped<IRealtimeNotifier, RealtimeNotifier>();
 builder.Services.AddScoped<ProfileFileStore>(); builder.Services.AddScoped<ProfileAccess>();
 builder.Services.AddControllers().AddApplicationPart(typeof(UserProfileController).Assembly);
 JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
@@ -123,6 +127,7 @@ builder.Services.AddAuthorization(o => o.AddPolicy("CompanyManagerOnly", policy 
     policy.Requirements.Add(new PlatformJobsApi.Auth.CompanyRoleRequirement(new[] { "Owner", "Recruiter", "HR" }, routeKey: "companyId"))));
 await using var app=builder.Build();
 app.UseMiddleware<PlatformJobsApi.Middlewares.ExceptionMiddleware>(); app.Use(ProfileFileStore.BlockLegacyStaticAccess); app.UseStaticFiles(); app.UseAuthentication(); app.UseAuthorization(); app.MapControllers();
+app.MapHub<PlatformJobsApi.Hubs.NotificationsHub>("/hubs/notifications", o => o.CloseOnAuthenticationExpiration = true);
 await app.StartAsync();
 var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
 using var client=new HttpClient { BaseAddress=new Uri(address),Timeout=TimeSpan.FromSeconds(20) };
@@ -239,6 +244,7 @@ try
     await ApplicationCompanySecurityChecks.RunAsync(client, db, Login, seeker, other, manager, outsider, company, foreignCompany, job);
     Console.WriteLine("ALL DW-5.3 TARGETED CHECKS PASSED");
     await JwtAccountSecurityChecks.RunAsync(client, db, app.Services, key, securityReadFailures);
+    await SignalRSecurityChecks.RunAsync(client, db, app.Services, key, securityReadFailures);
 }
 finally
 {

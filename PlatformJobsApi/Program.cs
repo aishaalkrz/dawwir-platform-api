@@ -150,6 +150,8 @@ builder.Services.AddDbContext<PlatformJobsContext>(options =>
 
 // ================ SignalR ================
 builder.Services.AddSignalR();
+builder.Services.AddSingleton<NotificationConnections>();
+builder.Services.AddScoped<ProtectedNotificationSender>();
 
 // ================ Repos & Services ================
 builder.Services.AddScoped<IAuthService, AuthService>();
@@ -232,6 +234,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 // SignalR
-app.MapHub<NotificationsHub>("/hubs/notifications");
+app.MapHub<NotificationsHub>("/hubs/notifications", options => options.CloseOnAuthenticationExpiration = true);
 
 app.Run();

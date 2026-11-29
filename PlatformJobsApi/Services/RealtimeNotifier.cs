@@ -11,18 +11,18 @@ namespace PlatformJobsApi.Services.Realtime
 {
     public class RealtimeNotifier : IRealtimeNotifier
     {
-        private readonly IHubContext<NotificationsHub> _hub;
+        private readonly ProtectedNotificationSender _delivery;
         private readonly INotificationRepository _notifs;
         private readonly ICompanyUserRepository _companyUsers;
         private static readonly HashSet<string> CompanyRecipientRoles =
             new(StringComparer.OrdinalIgnoreCase) { "Owner" };
 
         public RealtimeNotifier(
-            IHubContext<NotificationsHub> hub,
+            ProtectedNotificationSender delivery,
             INotificationRepository notifs,
             ICompanyUserRepository companyUsers)
         {
-            _hub = hub;
+            _delivery = delivery;
             _notifs = notifs;
             _companyUsers = companyUsers;
         }
@@ -42,8 +42,7 @@ namespace PlatformJobsApi.Services.Realtime
             };
             await _notifs.AddAsync(notif);
 
-            await _hub.Clients.Group($"user:{userId}")
-                .SendAsync("OrderUnderReview", new { orderId, note, notifId = notif.NotificationId });
+            await _delivery.SendUserAsync(userId, "OrderUnderReview", new { orderId, note, notifId = notif.NotificationId });
         }
 
         public async Task NotifyInterviewScheduled(int userId, int orderId, DateTime interviewAt, string? note)
@@ -61,8 +60,7 @@ namespace PlatformJobsApi.Services.Realtime
             };
             await _notifs.AddAsync(notif);
 
-            await _hub.Clients.Group($"user:{userId}")
-                .SendAsync("InterviewScheduled", new
+            await _delivery.SendUserAsync(userId, "InterviewScheduled", new
                 {
                     orderId,
                     interviewAt,
@@ -86,8 +84,7 @@ namespace PlatformJobsApi.Services.Realtime
             };
             await _notifs.AddAsync(notif);
 
-            await _hub.Clients.Group($"user:{userId}")
-                .SendAsync("OrderRejected", new { orderId, note, notifId = notif.NotificationId });
+            await _delivery.SendUserAsync(userId, "OrderRejected", new { orderId, note, notifId = notif.NotificationId });
         }
 
         public async Task NotifyHired(int userId, int companyId, int orderId, int jobId, string? note)
@@ -107,8 +104,7 @@ namespace PlatformJobsApi.Services.Realtime
             };
             await _notifs.AddAsync(notif);
 
-            await _hub.Clients.Group($"user:{userId}")
-                .SendAsync("OrderHired", new
+            await _delivery.SendUserAsync(userId, "OrderHired", new
                 {
                     orderId,
                     companyId,
@@ -131,7 +127,7 @@ namespace PlatformJobsApi.Services.Realtime
             if (recipients.Count == 0)
             {
                 // ما في مستقبلين—بس ابثّ للشركة لو واجهتك حاجة للعرض الفوري
-                await _hub.Clients.Group($"company:{companyId}").SendAsync("NewOrderSubmitted", new
+                await _delivery.SendCompanyAsync(companyId, "NewOrderSubmitted", new
                 {
                     companyId,
                     orderId,
@@ -162,8 +158,7 @@ namespace PlatformJobsApi.Services.Realtime
 
             await _notifs.AddRangeAsync(notifs);
 
-            await _hub.Clients.Group($"company:{companyId}")
-                .SendAsync("NewOrderSubmitted", new
+            await _delivery.SendCompanyAsync(companyId, "NewOrderSubmitted", new
                 {
                     companyId,
                     orderId,
