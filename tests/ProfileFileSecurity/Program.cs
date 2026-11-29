@@ -1,3 +1,5 @@
+using PlatformJobsApi.Services.Auth;
+using PlatformJobsApi.Services.Auth.Interfaces;
 using System.IdentityModel.Tokens.Jwt;
 using System.IO.Compression;
 using System.Net;
@@ -37,7 +39,8 @@ Directory.CreateDirectory(Path.Combine(webroot, "uploads", "resumes"));
 var sentinel = Path.Combine(temporary, "sentinel.txt");
 await File.WriteAllTextAsync(sentinel, "preserve");
 await File.WriteAllTextAsync(Path.Combine(webroot, "uploads", "resumes", "legacy.pdf"), "legacy fixture");
-await using var db = new PlatformJobsContext(new DbContextOptionsBuilder<PlatformJobsContext>().UseSqlServer(connection.ConnectionString).Options);
+var securityReadFailures = new SecurityReadFailureInterceptor();
+await using var db = new PlatformJobsContext(new DbContextOptionsBuilder<PlatformJobsContext>().UseSqlServer(connection.ConnectionString).AddInterceptors(securityReadFailures).Options);
 await db.Database.OpenConnectionAsync();
 await using (var check = db.Database.GetDbConnection().CreateCommand())
 {
@@ -64,13 +67,30 @@ db.CompanyUsers.AddRange(new CompanyUser { UserId=manager.UserId,CompanyId=compa
 var job=new Job { CompanyId=company.CompanyId,Title="Synthetic",ExperienceLevel="Entry",JobType="Full-time",JobStatus="Open",EducationLevel="Synthetic",PostedAt=DateTime.UtcNow };
 db.Jobs.Add(job); await db.SaveChangesAsync();
 
-var key = RandomNumberGenerator.GetBytes(64);
+var jwtSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+var key = Encoding.UTF8.GetBytes(jwtSecret);
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath=temporary,WebRootPath=webroot,EnvironmentName="Production" });
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MemoryBufferThreshold = 21 * 1024 * 1024);
 builder.Logging.ClearProviders(); // Never log fixture requests, credentials or database row values.
 builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Configuration["ProfileFiles:PrivateRoot"] = Path.Combine(temporary,"private");
+builder.Configuration["Jwt:Key"] = jwtSecret;
+builder.Configuration["Jwt:Issuer"] = "DW52";
+builder.Configuration["Jwt:Audience"] = "DW52";
 builder.Services.AddSingleton(db);
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IJwtService, JwtService>();
+builder.Services.AddScoped<AccountTokenValidator>();
+builder.Services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
+builder.Services.AddScoped<IEmailService, NoSecurityTestEmail>();
+builder.Services.AddScoped<IAdminService, AdminService>();
+builder.Services.AddScoped<IAdminUserRepository, AdminUserRepository>();
+builder.Services.AddScoped<IAdminDashboardRepository, AdminDashboardRepository>();
+builder.Services.AddScoped<IAdminCompanyRepository, AdminCompanyRepository>();
+builder.Services.AddScoped<IAdminJobRepository, AdminJobRepository>();
+builder.Services.AddScoped<IAdminOrderRepository, AdminOrderRepository>();
+builder.Services.AddScoped<IAdminReviewRepository, AdminReviewRepository>();
+builder.Services.AddScoped<IAdminTimeSeriesRepository, AdminTimeSeriesRepository>();
 builder.Services.AddScoped<IUserProfileRepository,UserProfileRepository>();
 builder.Services.AddScoped<IUserProfileService,UserProfileService>();
 builder.Services.AddScoped<IProfileCompletenessService,ProfileCompletenessService>();
@@ -94,6 +114,8 @@ JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>
 {
     o.MapInboundClaims=false;
+    o.IncludeErrorDetails=false;
+    o.Events = new JwtBearerEvents { OnTokenValidated = context => context.HttpContext.RequestServices.GetRequiredService<AccountTokenValidator>().ValidateAsync(context) };
     o.TokenValidationParameters=new TokenValidationParameters { ValidateIssuer=true,ValidIssuer="DW52",ValidateAudience=true,ValidAudience="DW52",
         ValidateIssuerSigningKey=true,IssuerSigningKey=new SymmetricSecurityKey(key),ValidateLifetime=true,NameClaimType=ClaimTypes.NameIdentifier,RoleClaimType=ClaimTypes.Role };
 });
@@ -108,7 +130,8 @@ void Login(User? user)
 {
     client.DefaultRequestHeaders.Authorization=null;
     if(user==null)return;
-    var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user.UserId.ToString()) };
+    var stamp = db.Users.AsNoTracking().Where(u => u.UserId == user.UserId).Select(u => u.SecurityStamp).Single();
+    var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user.UserId.ToString()), new("sub", user.UserId.ToString()), new(AccountTokenValidator.StampClaim, stamp.ToString("D")) };
     claims.AddRange(db.CompanyUsers.AsNoTracking().Where(c => c.UserId == user.UserId && c.Role.RoleScope == "Company")
         .Select(c => new { c.CompanyId, c.Role.RoleName }).ToList()
         .Select(c => new Claim(ClaimTypes.Role, $"company:{c.CompanyId}:{c.RoleName}")));
@@ -215,6 +238,7 @@ try
     Console.WriteLine("ALL DW-5.2 TARGETED CHECKS PASSED");
     await ApplicationCompanySecurityChecks.RunAsync(client, db, Login, seeker, other, manager, outsider, company, foreignCompany, job);
     Console.WriteLine("ALL DW-5.3 TARGETED CHECKS PASSED");
+    await JwtAccountSecurityChecks.RunAsync(client, db, app.Services, key, securityReadFailures);
 }
 finally
 {

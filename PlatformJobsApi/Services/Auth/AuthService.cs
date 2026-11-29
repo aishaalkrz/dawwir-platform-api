@@ -228,9 +228,9 @@ public class AuthService : IAuthService
         }
 
         var companyRoles = await _companyUserRepository.GetCompanyRolesForUserAsync(user.UserId);
-        response.Roles.AddRange(companyRoles);
+        response.Roles.AddRange(companyRoles.Where(r => string.Equals(r.RoleScope, "Company", StringComparison.OrdinalIgnoreCase)));
 
-        response.Token = _jwtService.GenerateToken(user.UserId, user.Email, response.Roles);
+        response.Token = _jwtService.GenerateToken(user.UserId, user.Email, response.Roles, user.SecurityStamp);
         return response;
     }
 
@@ -363,19 +363,9 @@ public class AuthService : IAuthService
         if (user == null) throw new Exception("User not found.");
         if (user.IsActive) return true;
 
-        user.IsActive = true;
-        user.DeactivatedAt = null;
-
-        await _userRepository.UpdateAsync(user);
-
-        await _userRepository.AddAuditAsync(new UsersAudit
-        {
-            UserId = currentUserId,
-            Action = "Reactivate Account",
-            OccurredAt = DateTime.UtcNow
-        });
-
-        return true;
+        // Inactive JWTs are rejected; this route cannot undo administrator suspension.
+        // All inactive accounts require the existing administrator activation operation.
+        throw new AuthException("ADMIN_REACTIVATION_REQUIRED", "Administrator reactivation is required.");
     }
 
 

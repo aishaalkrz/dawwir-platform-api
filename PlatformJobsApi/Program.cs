@@ -88,6 +88,8 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.MapInboundClaims = false;
+        options.IncludeErrorDetails = false;
         var keyStr = builder.Configuration["Jwt:Key"]
             ?? throw new InvalidOperationException("JWT Key is missing (Jwt:Key).");
 
@@ -108,6 +110,8 @@ builder.Services
         // السماح بتمرير التوكن عبر query لاتصال SignalR
         options.Events = new JwtBearerEvents
         {
+            OnTokenValidated = context => context.HttpContext.RequestServices
+                .GetRequiredService<AccountTokenValidator>().ValidateAsync(context),
             OnMessageReceived = context =>
             {
                 var path = context.HttpContext.Request.Path;
@@ -150,6 +154,7 @@ builder.Services.AddSignalR();
 // ================ Repos & Services ================
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
+builder.Services.AddScoped<AccountTokenValidator>();
 builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IUserProfileService, UserProfileService>();

@@ -40,9 +40,11 @@ internal static class ApplicationCompanySecurityChecks
         }
         await Status(await client.GetAsync($"/api/resumes/application/{application.OrderId}"), HttpStatusCode.OK, "DW52 authorized company resume download retained");
 
+        await Status(await client.GetAsync($"/api/orders/company/{company.CompanyId}/stats"), HttpStatusCode.OK, "current company role authorizes existing policy-only route");
         // Revoke only this synthetic fixture membership; retain its already-issued JWT.
         await db.CompanyUsers.Where(c => c.UserId == owner.UserId && c.CompanyId == company.CompanyId).ExecuteDeleteAsync();
         await Status(await client.GetAsync(route), HttpStatusCode.NotFound, "revoked membership denied despite stale Owner claim");
+        await Status(await client.GetAsync($"/api/orders/company/{company.CompanyId}/stats"), HttpStatusCode.Forbidden, "revoked company claim cannot authorize policy-only route");
         await Status(await client.GetAsync($"/api/resumes/application/{application.OrderId}"), HttpStatusCode.NotFound, "DW52 revoked company resume access denied");
         await Status(await client.PutAsJsonAsync($"/api/orders/company/{company.CompanyId}/orders/{application.OrderId}/hire", new { hiredForJobId = job.JobId }),
             HttpStatusCode.Forbidden, "revoked manager cannot hire with stale claim");

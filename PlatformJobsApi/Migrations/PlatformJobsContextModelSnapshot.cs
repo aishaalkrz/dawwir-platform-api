@@ -653,6 +653,13 @@ namespace PlatformJobsApi.Migrations
                         .HasColumnType("nvarchar(255)")
                         .HasColumnName("password_hash");
 
+                    b.Property<Guid>("SecurityStamp")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("security_stamp")
+                        .HasDefaultValueSql("NEWID()");
+
                     b.HasKey("UserId")
                         .HasName("PK__Users__B9BE370FA4498350");
 
