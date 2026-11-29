@@ -79,6 +79,14 @@ builder.Services.AddScoped<IOrderRepository, OrderRepository>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<INotificationRepository, NotificationRepository>();
 builder.Services.AddScoped<ICompanyUserRepository, CompanyUserRepository>();
+builder.Services.AddScoped<ICompanyRepository, CompanyRepository>();
+builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IUserRoleRepository, UserRoleRepository>();
+builder.Services.AddScoped<IRoleRepository, RoleRepository>();
+builder.Services.AddScoped<IRoleService, RoleService>();
+builder.Services.AddScoped<ICompanyService, CompanyService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PlatformJobsApi.Auth.CompanyRoleHandler>();
 builder.Services.AddSignalR();
 builder.Services.AddScoped<ProfileFileStore>(); builder.Services.AddScoped<ProfileAccess>();
 builder.Services.AddControllers().AddApplicationPart(typeof(UserProfileController).Assembly);
@@ -89,7 +97,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     o.TokenValidationParameters=new TokenValidationParameters { ValidateIssuer=true,ValidIssuer="DW52",ValidateAudience=true,ValidAudience="DW52",
         ValidateIssuerSigningKey=true,IssuerSigningKey=new SymmetricSecurityKey(key),ValidateLifetime=true,NameClaimType=ClaimTypes.NameIdentifier,RoleClaimType=ClaimTypes.Role };
 });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(o => o.AddPolicy("CompanyManagerOnly", policy =>
+    policy.Requirements.Add(new PlatformJobsApi.Auth.CompanyRoleRequirement(new[] { "Owner", "Recruiter", "HR" }, routeKey: "companyId"))));
 await using var app=builder.Build();
 app.UseMiddleware<PlatformJobsApi.Middlewares.ExceptionMiddleware>(); app.Use(ProfileFileStore.BlockLegacyStaticAccess); app.UseStaticFiles(); app.UseAuthentication(); app.UseAuthorization(); app.MapControllers();
 await app.StartAsync();
@@ -99,7 +108,11 @@ void Login(User? user)
 {
     client.DefaultRequestHeaders.Authorization=null;
     if(user==null)return;
-    var token=new JwtSecurityToken("DW52","DW52",new[]{new Claim(ClaimTypes.NameIdentifier,user.UserId.ToString())},expires:DateTime.UtcNow.AddMinutes(5),signingCredentials:new SigningCredentials(new SymmetricSecurityKey(key),SecurityAlgorithms.HmacSha256));
+    var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user.UserId.ToString()) };
+    claims.AddRange(db.CompanyUsers.AsNoTracking().Where(c => c.UserId == user.UserId && c.Role.RoleScope == "Company")
+        .Select(c => new { c.CompanyId, c.Role.RoleName }).ToList()
+        .Select(c => new Claim(ClaimTypes.Role, $"company:{c.CompanyId}:{c.RoleName}")));
+    var token=new JwtSecurityToken("DW52","DW52",claims,expires:DateTime.UtcNow.AddMinutes(5),signingCredentials:new SigningCredentials(new SymmetricSecurityKey(key),SecurityAlgorithms.HmacSha256));
     client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",new JwtSecurityTokenHandler().WriteToken(token));
 }
 void Assert(bool condition,string label) { if(!condition)throw new Exception("FAIL: "+label); Console.WriteLine("PASS: "+label); }
@@ -200,6 +213,8 @@ try
     await Status(await Upload($"/api/profiles/{seeker.UserId}/resume-upload",pdf,"replacement.pdf"),HttpStatusCode.OK,"valid replacement without old-file deletion");
     Assert(File.Exists(sentinel) && File.Exists(Path.Combine(webroot,"uploads","resumes","legacy.pdf")),"existing and outside files never deleted");
     Console.WriteLine("ALL DW-5.2 TARGETED CHECKS PASSED");
+    await ApplicationCompanySecurityChecks.RunAsync(client, db, Login, seeker, other, manager, outsider, company, foreignCompany, job);
+    Console.WriteLine("ALL DW-5.3 TARGETED CHECKS PASSED");
 }
 finally
 {

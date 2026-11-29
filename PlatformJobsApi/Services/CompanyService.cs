@@ -216,6 +216,10 @@ namespace PlatformJobsApi.Services
             if (!string.Equals(role.RoleScope, "Company", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Role must be a Company-scoped role (e.g., HR or Recruiter).");
 
+            if (string.Equals(role.RoleName, "Owner", StringComparison.OrdinalIgnoreCase) &&
+                !await HasCompanyRoleAsync(actorUserId, companyId, "Owner"))
+                throw new UnauthorizedAccessException("Only an Owner can assign the Owner role.");
+
             // منع التكرار: هل العضو موجود أصلًا في هذه الشركة؟
             var alreadyMember = await _companyUserRepository
                 .QueryCompanyUsers(companyId)
@@ -309,10 +313,6 @@ namespace PlatformJobsApi.Services
             if (!string.Equals(newRole.RoleScope, "Company", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Role must be a Company-scoped role.");
 
-            // لا شيء تغيّر
-            if (target.RoleId == newRole.RoleId)
-                return true;
-
             // 4) قواعد Owner
             bool targetIsOwner = string.Equals(target.Role?.RoleName, "Owner", StringComparison.OrdinalIgnoreCase);
             bool newRoleIsOwner = string.Equals(newRole.RoleName, "Owner", StringComparison.OrdinalIgnoreCase);
@@ -321,6 +321,9 @@ namespace PlatformJobsApi.Services
             // ترقية إلى Owner مسموحة فقط للـ Owner
             if (newRoleIsOwner && !actorIsOwner)
                 throw new UnauthorizedAccessException("Only an Owner can assign the Owner role.");
+
+            if (target.RoleId == newRole.RoleId)
+                return true;
 
             // منع إزالة آخر Owner
             if (targetIsOwner && !newRoleIsOwner)

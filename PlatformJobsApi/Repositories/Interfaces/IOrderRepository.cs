@@ -19,7 +19,7 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task<IEnumerable<Order>> GetOrdersByUserIdAsync(int userId);
 
         // Dto إسقاطات
-        Task<OrderDetailDto?> GetOrderDetailDtoByIdAsync(int orderId);
+        Task<OrderDetailDto?> GetOrderDetailDtoByIdAsync(int orderId, int actorUserId);
         Task<List<OrderSummaryDto>> GetUserOrderSummariesAsync(int userId);
         Task<List<OrderSummaryDto>> GetCompanyOrderSummariesAsync(int companyId, string? status = null);
 

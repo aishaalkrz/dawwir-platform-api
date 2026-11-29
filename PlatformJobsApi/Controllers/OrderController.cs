@@ -27,8 +27,12 @@ namespace PlatformJobsApi.Controllers
 
         [HttpGet("{orderId:int}")]
         [Authorize]
-        public Task<OrderDetailDto?> GetDetail(int orderId) =>
-            _orders.GetOrderDetailAsync(orderId);
+        public async Task<ActionResult<OrderDetailDto>> GetDetail(int orderId)
+        {
+            if (CurrentUserId == 0) return Unauthorized();
+            var detail = await _orders.GetOrderDetailAsync(orderId, CurrentUserId);
+            return detail == null ? NotFound() : Ok(detail);
+        }
 
         [HttpGet("me/summaries")]
         [Authorize]
@@ -92,8 +96,12 @@ namespace PlatformJobsApi.Controllers
         public async Task<IActionResult> MarkHired(int companyId, int orderId, [FromBody] MarkHiredDto body)
         {
             if (CurrentUserId == 0) return Unauthorized();
-            var ok = await _orders.MarkHiredAsync(companyId, orderId, CurrentUserId, body.HiredForJobId, body.Note);
-            return ok ? NoContent() : NotFound();
+            try
+            {
+                var ok = await _orders.MarkHiredAsync(companyId, orderId, CurrentUserId, body.HiredForJobId, body.Note);
+                return ok ? NoContent() : NotFound();
+            }
+            catch (UnauthorizedAccessException) { return Forbid(); }
         }
 
         [HttpPut("company/{companyId:int}/orders/{orderId:int}/reject")]
