@@ -1,43 +1,37 @@
-﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using PlatformJobsApi.Services.Realtime;
 
-namespace PlatformJobsApi.Hubs
+namespace PlatformJobsApi.Hubs;
+
+[Authorize]
+public sealed class NotificationsHub(ProtectedNotificationSender delivery, NotificationConnections connections) : Hub
 {
-    [Authorize]
-    public class NotificationsHub : Hub
+    public override async Task OnConnectedAsync()
     {
-        public override async Task OnConnectedAsync()
-        {
-            // userId من الـJWT
-            var userId = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                         ?? Context.User?.FindFirst("sub")?.Value
-                         ?? Context.User?.FindFirst("userid")?.Value;
+        var session = await delivery.OpenAsync(Context);
+        // Personal subscriptions are derived only from the validated identity, never client input.
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"user:{session.UserId}");
+        foreach (var companyId in session.Companies.Keys)
+            await Groups.AddToGroupAsync(Context.ConnectionId, $"company:{companyId}");
+        await base.OnConnectedAsync();
+    }
 
-            if (!string.IsNullOrWhiteSpace(userId))
-                await Groups.AddToGroupAsync(Context.ConnectionId, $"user:{userId}");
+    public async Task JoinCompany(int companyId)
+    {
+        await delivery.SubscribeAsync(Context.ConnectionId, companyId);
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"company:{companyId}");
+    }
 
-            // اختياري فقط: انضمام تلقائي حسب claim قديمة إن وُجدت
-            var companies =
-    Context.User?.FindFirst("company_member_ids")?.Value ??
-    Context.User?.FindFirst("company_manager_ids")?.Value ??
-    Context.User?.FindFirst("company_ids")?.Value; // توافقًا للخلف
+    public async Task LeaveCompany(int companyId)
+    {
+        delivery.Unsubscribe(Context.ConnectionId, companyId);
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"company:{companyId}");
+    }
 
-            if (!string.IsNullOrWhiteSpace(companies))
-            {
-                foreach (var c in companies.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                    await Groups.AddToGroupAsync(Context.ConnectionId, $"company:{c.Trim()}");
-            }
-
-            await base.OnConnectedAsync();
-        }
-
-        // ✅ انضمام ديناميكي تستدعيه الواجهة بعد الاتصال
-        public Task JoinCompany(int companyId)
-            => Groups.AddToGroupAsync(Context.ConnectionId, $"company:{companyId}");
-
-        // ✅ مغادرة ديناميكية (للانتقال بين شركات أو تغيير الحساب)
-        public Task LeaveCompany(int companyId)
-            => Groups.RemoveFromGroupAsync(Context.ConnectionId, $"company:{companyId}");
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        connections.Remove(Context.ConnectionId);
+        await base.OnDisconnectedAsync(exception);
     }
 }

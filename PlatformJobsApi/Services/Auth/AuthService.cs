@@ -1,4 +1,6 @@
-﻿using System.Net.Mail;
+﻿using Microsoft.EntityFrameworkCore;
+using PlatformJobsApi.Data;
+using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
@@ -32,6 +34,7 @@ public class AuthException : Exception
 
 public class AuthService : IAuthService
 {
+    private readonly PlatformJobsContext _db;
     private readonly IUserRepository _userRepository;
     private readonly IUserRoleRepository _userRoleRepository;
     private readonly ICompanyRepository _companyRepository;
@@ -50,8 +53,9 @@ public class AuthService : IAuthService
         IJwtService jwtService,
         IPasswordResetTokenRepository passwordResetTokenRepository,
         IEmailService emailService,
-        IOptions<PlatformJobsApi.Options.PasswordResetOptions> prOptions)
+        IOptions<PlatformJobsApi.Options.PasswordResetOptions> prOptions, PlatformJobsContext db)
     {
+        _db = db;
         _userRepository = userRepository;
         _userRoleRepository = userRoleRepository;
         _companyRepository = companyRepository;
@@ -65,6 +69,10 @@ public class AuthService : IAuthService
     // ------------------- Register User -------------------
     public async Task<bool> RegisterUserAsync(RegisterUserRequest request)
     {
+        ValidateLength(request.FullName, 255, "Full name", required: true);
+        ValidateLength(request.Email, 255, "Email", required: true);
+        ValidateLength(request.NationalNumber, 20, "National number", required: true);
+
         try
         {
             var addr = new MailAddress(request.Email);
@@ -87,34 +95,42 @@ public class AuthService : IAuthService
         if (await _userRepository.NationalNumberExistsAsync(request.NationalNumber))
             throw new Exception("National number already exists.");
 
-        var user = new User
-        {
-            FullName = request.FullName,
-            Email = request.Email,
-            NationalNumber = request.NationalNumber,
-            CreatedAt = DateTime.UtcNow,
-            IsActive = true,
-            PasswordHash = _passwordHasher.HashPassword(null, request.Password)
-        };
-
-        await _userRepository.AddAsync(user);
-
         var role = await _userRoleRepository.GetRoleByNameAsync("User");
-        if (role == null) throw new Exception("User role not found.");
+        if (role == null || !string.Equals(role.RoleScope, "System", StringComparison.OrdinalIgnoreCase))
+            throw new Exception("User role not found.");
 
-        await _userRoleRepository.AddUserRoleAsync(new UserRole
+        return await _db.ExecuteAtomicAsync(async () =>
         {
-            UserId = user.UserId,
-            RoleId = role.RoleId,
-            AssignedAt = DateTime.UtcNow
-        });
+            var user = new User
+            {
+                FullName = request.FullName,
+                Email = request.Email,
+                NationalNumber = request.NationalNumber,
+                CreatedAt = DateTime.UtcNow,
+                IsActive = true,
+                PasswordHash = _passwordHasher.HashPassword(null, request.Password)
+            };
 
-        return true;
+            await _userRepository.AddAsync(user);
+
+            await _userRoleRepository.AddUserRoleAsync(new UserRole
+            {
+                UserId = user.UserId,
+                RoleId = role.RoleId,
+                AssignedAt = DateTime.UtcNow
+            });
+
+            return true;
+        });
     }
 
     // ------------------- Register Company + Owner -------------------
     public async Task<bool> RegisterCompanyWithOwnerAsync(RegisterCompanyRequest request)
     {
+        ValidateLength(request.FullName, 255, "Full name", required: true);
+        ValidateLength(request.Email, 255, "Email", required: true);
+        ValidateLength(request.NationalNumber, 20, "National number", required: true);
+
         try
         {
             var addr = new MailAddress(request.Email);
@@ -142,54 +158,65 @@ public class AuthService : IAuthService
             throw new Exception("Company email already exists.");
 
 
-        var user = new User
-        {
-            FullName = request.FullName,
-            Email = request.Email,
-            NationalNumber = request.NationalNumber,
-            CreatedAt = DateTime.UtcNow,
-            IsActive = true,
-            PasswordHash = _passwordHasher.HashPassword(null, request.Password)
-        };
-        await _userRepository.AddAsync(user);
-
-        var userRole = await _userRoleRepository.GetRoleByNameAsync("User");
-        if (userRole == null) throw new Exception("User role not found.");
-        await _userRoleRepository.AddUserRoleAsync(new UserRole
-        {
-            UserId = user.UserId,
-            RoleId = userRole.RoleId,
-            AssignedAt = DateTime.UtcNow
-        });
-
+        ValidateLength(request.CompanyName, 255, "Company name", required: true);
+        ValidateLength(request.Industry, 255, "Industry");
+        ValidateLength(request.City, 100, "City");
+        ValidateLength(request.State, 100, "State");
+        ValidateLength(request.Country, 100, "Country");
+        ValidateLength(request.Website, 255, "Website");
         var allowedSizes = new[] { "1-10", "11-50", "51-200", "201-500", "501-1000", "1000+", "10000+" };
-        if (!allowedSizes.Contains(request.SizeRange))
-            throw new Exception("Invalid size range.");
-
-        var company = new Company
-        {
-            CompanyName = request.CompanyName,
-            Industry = request.Industry,
-            AddressCity = request.City,
-            AddressState = request.State,
-            AddressCountry = request.Country,
-            Website = request.Website,
-            Email = request.Email,
-            SizeRange = request.SizeRange
-        };
-        company = await _companyRepository.AddCompanyAsync(company);
-
+        if (!allowedSizes.Contains(request.SizeRange)) throw new Exception("Invalid size range.");
+        var userRole = await _userRoleRepository.GetRoleByNameAsync("User");
         var ownerRole = await _userRoleRepository.GetRoleByNameAsync("Owner");
-        if (ownerRole == null) throw new Exception("Owner role not found.");
-        await _companyUserRepository.AddUserToCompanyAsync(new CompanyUser
-        {
-            UserId = user.UserId,
-            CompanyId = company.CompanyId,
-            RoleId = ownerRole.RoleId,
-            CreatedAt = DateTime.UtcNow
-        });
+        if (userRole == null || !string.Equals(userRole.RoleScope, "System", StringComparison.OrdinalIgnoreCase))
+            throw new Exception("User role not found.");
+        if (ownerRole == null || !string.Equals(ownerRole.RoleScope, "Company", StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Owner role not found.");
 
-        return true;
+        return await _db.ExecuteAtomicAsync(async () =>
+        {
+            var user = new User
+            {
+                FullName = request.FullName,
+                Email = request.Email,
+                NationalNumber = request.NationalNumber,
+                CreatedAt = DateTime.UtcNow,
+                IsActive = true,
+                PasswordHash = _passwordHasher.HashPassword(null, request.Password)
+            };
+            await _userRepository.AddAsync(user);
+
+            await _userRoleRepository.AddUserRoleAsync(new UserRole
+            {
+                UserId = user.UserId,
+                RoleId = userRole.RoleId,
+                AssignedAt = DateTime.UtcNow
+            });
+
+
+            var company = new Company
+            {
+                CompanyName = request.CompanyName,
+                Industry = request.Industry,
+                AddressCity = request.City,
+                AddressState = request.State,
+                AddressCountry = request.Country,
+                Website = request.Website,
+                Email = request.Email,
+                SizeRange = request.SizeRange
+            };
+            company = await _companyRepository.AddCompanyAsync(company);
+
+            await _companyUserRepository.AddUserToCompanyAsync(new CompanyUser
+            {
+                UserId = user.UserId,
+                CompanyId = company.CompanyId,
+                RoleId = ownerRole.RoleId,
+                CreatedAt = DateTime.UtcNow
+            });
+
+            return true;
+        });
     }
 
     // ------------------- Login (تحقق IsActive قبل إصدار التوكن) -------------------
@@ -228,9 +255,9 @@ public class AuthService : IAuthService
         }
 
         var companyRoles = await _companyUserRepository.GetCompanyRolesForUserAsync(user.UserId);
-        response.Roles.AddRange(companyRoles);
+        response.Roles.AddRange(companyRoles.Where(r => string.Equals(r.RoleScope, "Company", StringComparison.OrdinalIgnoreCase)));
 
-        response.Token = _jwtService.GenerateToken(user.UserId, user.Email, response.Roles);
+        response.Token = _jwtService.GenerateToken(user.UserId, user.Email, response.Roles, user.SecurityStamp);
         return response;
     }
 
@@ -251,11 +278,13 @@ public class AuthService : IAuthService
         }
 
         var user = await _userRepository.GetByEmailAsync(email);
-        if (user == null) throw new Exception("Email not found.");
-        if (!user.IsActive) throw new AuthException("ACCOUNT_INACTIVE", "User is inactive.");
+        if (user == null || !user.IsActive) return true;
+        if (_db.Database.CurrentTransaction != null)
+            throw new InvalidOperationException("Password recovery delivery requires an independent transaction boundary.");
+
 
         // إبطال أي توكنات فعّالة سابقة لهذا المستخدم (اختياري لكنه مستحسن)
-        await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(user.UserId);
+
 
         // 1) أنشئ توكن URL-safe
         byte[] tokenBytes = RandomNumberGenerator.GetBytes(32); // 256-bit
@@ -271,7 +300,12 @@ public class AuthService : IAuthService
             ExpiresAt = DateTime.UtcNow.AddMinutes(_prOptions.TokenTTLMinutes),
             IsUsed = false
         };
-        await _passwordResetTokenRepository.AddAsync(resetToken);
+        await _db.ExecuteAtomicAsync(async () =>
+        {
+            await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(user.UserId);
+            await _passwordResetTokenRepository.AddAsync(resetToken);
+            return true;
+        });
 
         var resetLink = $"{_prOptions.FrontendBaseUrl}/reset-password?token={token}";
         var subject = "إعادة تعيين كلمة المرور";
@@ -293,24 +327,33 @@ public class AuthService : IAuthService
             throw new Exception("Password must be strong (uppercase, lowercase, number, special character).");
 
         string tokenHash = ComputeSha256Hex(request.Token);
-        var resetToken = await _passwordResetTokenRepository.GetByTokenAsync(tokenHash);
-        if (resetToken == null) throw new Exception("Token invalid or expired.");
-        if (resetToken.IsUsed || resetToken.ExpiresAt <= DateTime.UtcNow)
-            throw new Exception("Token invalid or expired.");
-
-        var user = resetToken.User;
-        if (user == null) throw new Exception("User not found.");
-
-        user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword);
-        resetToken.IsUsed = true;
-
-        await _userRepository.UpdateAsync(user);
-        await _passwordResetTokenRepository.UpdateAsync(resetToken);
-
-        return true;
+        return await _db.ExecuteAtomicAsync(async () =>
+        {
+            var token = await _db.PasswordResetTokens.AsNoTracking()
+                .Where(t => t.Token == tokenHash && !t.IsUsed && t.ExpiresAt > DateTime.UtcNow)
+                .Select(t => new { t.Id, t.UserId, t.ExpiresAt }).SingleOrDefaultAsync();
+            if (token == null) throw new Exception("Token invalid or expired.");
+            // SQL rechecks the predicate under its update lock; exactly one request can claim it.
+            var consumed = await _db.PasswordResetTokens
+                .Where(t => t.Id == token.Id && !t.IsUsed && t.ExpiresAt > DateTime.UtcNow)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.IsUsed, true));
+            if (consumed != 1 || token.ExpiresAt <= DateTime.UtcNow) throw new Exception("Token invalid or expired.");
+            var user = await _userRepository.GetByIdAsync(token.UserId);
+            if (user == null) throw new Exception("User not found.");
+            user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword);
+            // DW-5.4 rotates the security stamp in this same SaveChanges/transaction.
+            await _db.SaveChangesAsync();
+            return true;
+        });
     }
 
     // ------------------- Helpers -------------------
+    private static void ValidateLength(string? value, int maximum, string field, bool required = false)
+    {
+        if ((required && string.IsNullOrWhiteSpace(value)) || value?.Length > maximum)
+            throw new ArgumentException($"Invalid {field}.");
+    }
+
     private bool IsValidPassword(string password)
     {
         return !string.IsNullOrWhiteSpace(password) &&
@@ -332,29 +375,32 @@ public class AuthService : IAuthService
 
     public async Task<bool> DeactivateMyAccountAsync(int currentUserId, string? reason = null)
     {
-        var user = await _userRepository.GetByIdAsync(currentUserId);
-        if (user == null) throw new Exception("User not found.");
-        if (!user.IsActive) return true; // already inactive
-
-        user.IsActive = false;
-        user.DeactivatedAt = DateTime.UtcNow;
-
-        await _userRepository.UpdateAsync(user);
-
-        // أبطل رموز إعادة التعيين الفعّالة إن وجدت
-        await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(currentUserId);
-
-        // سجل تدقيق (اختياري)
-        await _userRepository.AddAuditAsync(new UsersAudit
+        return await _db.ExecuteAtomicAsync(async () =>
         {
-            UserId = currentUserId,
-            Action = "Deactivate Account",
-            IpAddress = null,
-            SessionId = null,
-            OccurredAt = DateTime.UtcNow
-        });
+            var user = await _userRepository.GetByIdAsync(currentUserId);
+            if (user == null) throw new Exception("User not found.");
+            if (!user.IsActive) return true; // already inactive
 
-        return true;
+            user.IsActive = false;
+            user.DeactivatedAt = DateTime.UtcNow;
+
+            await _userRepository.UpdateAsync(user);
+
+            // أبطل رموز إعادة التعيين الفعّالة إن وجدت
+            await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(currentUserId);
+
+            // سجل تدقيق (اختياري)
+            await _userRepository.AddAuditAsync(new UsersAudit
+            {
+                UserId = currentUserId,
+                Action = "Deactivate Account",
+                IpAddress = null,
+                SessionId = null,
+                OccurredAt = DateTime.UtcNow
+            });
+
+            return true;
+        });
     }
 
     public async Task<bool> ReactivateMyAccountAsync(int currentUserId)
@@ -363,46 +409,24 @@ public class AuthService : IAuthService
         if (user == null) throw new Exception("User not found.");
         if (user.IsActive) return true;
 
-        user.IsActive = true;
-        user.DeactivatedAt = null;
-
-        await _userRepository.UpdateAsync(user);
-
-        await _userRepository.AddAuditAsync(new UsersAudit
-        {
-            UserId = currentUserId,
-            Action = "Reactivate Account",
-            OccurredAt = DateTime.UtcNow
-        });
-
-        return true;
+        // Inactive JWTs are rejected; this route cannot undo administrator suspension.
+        // All inactive accounts require the existing administrator activation operation.
+        throw new AuthException("ADMIN_REACTIVATION_REQUIRED", "Administrator reactivation is required.");
     }
 
 
     public async Task<bool> DeleteMyAccountAsync(int currentUserId, string? reason = null)
     {
-        var user = await _userRepository.GetByIdAsync(currentUserId);
-        if (user == null) return true;
-
-        var criticalCompanies = await _companyUserRepository.GetCompaniesWhereUserIsSoleOwnerAsync(currentUserId);
-        if (criticalCompanies.Any())
-            throw new Exception("You are the sole owner of one or more companies. Transfer ownership first.");
-
-        await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(currentUserId);
-
-        // الآن آمن نسجل مع UserId = currentUserId
-        await _userRepository.AddAuditAsync(new UsersAudit
+        return await _db.ExecuteAtomicAsync(async () =>
         {
-            UserId = currentUserId,
-            Action = "Hard Delete Account (Self)" +
-                     (string.IsNullOrWhiteSpace(reason) ? "" : $" | Reason={reason}"),
-            OccurredAt = DateTime.UtcNow
+            var user = await _userRepository.GetByIdAsync(currentUserId);
+            if (user == null) return true;
+            var criticalCompanies = await _companyUserRepository.GetCompaniesWhereUserIsSoleOwnerAsync(currentUserId);
+            if (criticalCompanies.Any())
+                throw new Exception("You are the sole owner of one or more companies. Transfer ownership first.");
+            await _passwordResetTokenRepository.InvalidateActiveTokensForUserAsync(currentUserId);
+            await _userRepository.HardDeleteAsync(currentUserId, currentUserId, reason);
+            return true;
         });
-
-        await _userRepository.HardDeleteAsync(currentUserId, currentUserId);
-        return true;
     }
-
-
-
 }

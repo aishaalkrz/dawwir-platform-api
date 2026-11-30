@@ -23,7 +23,6 @@ public class UserRepository : IUserRepository
 
     public async Task AddAsync(User user)
     {
-        using var tx = await _context.Database.BeginTransactionAsync();
 
         if (user.UserProfile == null)
         {
@@ -37,7 +36,6 @@ public class UserRepository : IUserRepository
         _context.Users.Add(user);
         await _context.SaveChangesAsync();
 
-        await tx.CommitAsync();
     }
 
     public async Task UpdateAsync(User user)
@@ -102,9 +100,8 @@ public class UserRepository : IUserRepository
         user.IsActive = false;
         user.DeactivatedAt = DateTime.UtcNow;
 
-        await _context.SaveChangesAsync();
 
-        await AddAuditAsync(new UsersAudit
+        _context.UsersAudits.Add(new UsersAudit
         {
             UserId = actorUserId ?? userId,
             Action = actorUserId == null || actorUserId == userId
@@ -115,24 +112,25 @@ public class UserRepository : IUserRepository
             OccurredAt = DateTime.UtcNow
         });
 
+        await _context.SaveChangesAsync();
         return true;
     }
 
-    public async Task HardDeleteAsync(int userId, int? actorUserId = null)
+    public async Task HardDeleteAsync(int userId, int? actorUserId = null, string? reason = null)
     {
         var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId)
                    ?? throw new KeyNotFoundException("User not found.");
-
-        _context.Users.Remove(user);
-        await _context.SaveChangesAsync();
-
-        await AddAuditAsync(new UsersAudit
+        var action = (actorUserId == null || actorUserId == userId
+            ? "Hard Delete Account (Self)" : "Hard Delete Account (By Admin)") + $" -> TargetUserId={userId}";
+        if (!string.IsNullOrWhiteSpace(reason)) action += " | Reason=" + reason;
+        if (action.Length > 255) throw new ArgumentException("Deletion reason is too long.");
+        _context.UsersAudits.Add(new UsersAudit
         {
-            UserId = actorUserId ?? userId,
-            Action = actorUserId == null || actorUserId == userId
-                     ? "Hard Delete Account (Self)"
-                     : $"Hard Delete Account (By Admin) -> TargetUserId={userId}",
-            OccurredAt = DateTime.UtcNow
+            UserId = actorUserId == userId ? null : actorUserId,
+            Action = action, OccurredAt = DateTime.UtcNow
         });
+        _context.Users.Remove(user);
+        // Nullable self-audit reference; target ID remains in Action after the row is gone.
+        await _context.SaveChangesAsync();
     }
 }

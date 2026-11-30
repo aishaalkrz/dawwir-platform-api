@@ -4,7 +4,7 @@ public interface IOrderService
 {
     Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto);
 
-    Task<OrderDetailDto?> GetOrderDetailAsync(int orderId);
+    Task<OrderDetailDto?> GetOrderDetailAsync(int orderId, int actorUserId);
     Task<List<OrderSummaryDto>> GetUserSummariesAsync(int userId);
     Task<List<OrderSummaryDto>> GetCompanySummariesAsync(int companyId, string? status = null);
 

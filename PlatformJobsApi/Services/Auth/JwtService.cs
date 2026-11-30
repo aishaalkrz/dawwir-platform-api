@@ -22,14 +22,16 @@ namespace PlatformJobsApi.Services.Auth
             _configuration = configuration;
         }
 
-        public string GenerateToken(int userId, string email, List<RoleDto> roles)
+        public string GenerateToken(int userId, string email, List<RoleDto> roles, Guid securityStamp)
         {
+            if (securityStamp == Guid.Empty) throw new InvalidOperationException("Account security state is missing.");
             // Claims أساسية
             var claims = new List<Claim>
             {
                 new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
                 new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),       // sub للمكتبات/SignalR
                 new Claim(ClaimTypes.Email, email),
+                new Claim(AccountTokenValidator.StampClaim, securityStamp.ToString("D")),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
             };
 

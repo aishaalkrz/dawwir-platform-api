@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using PlatformJobsApi.DTOs.Common;
@@ -65,8 +66,8 @@ namespace PlatformJobsApi.Controllers
 
                 return Ok(ApiResponse<CompanyDetailDto>.Ok(updated, "Company updated"));
             }
-            catch (ArgumentException ex) { return BadRequest(ApiResponse<CompanyDetailDto>.Fail(ex.Message)); }
-            catch (InvalidOperationException ex) { return BadRequest(ApiResponse<CompanyDetailDto>.Fail(ex.Message)); }
+            catch (ArgumentException ex) { return BadRequest(ApiResponse<CompanyDetailDto>.Fail(SafeErrors.Message(ex, HttpContext))); }
+            catch (InvalidOperationException ex) { return BadRequest(ApiResponse<CompanyDetailDto>.Fail(SafeErrors.Message(ex, HttpContext))); }
             catch (UnauthorizedAccessException) { return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<CompanyDetailDto>.Fail("Forbidden")); }
         }
 
@@ -95,8 +96,8 @@ namespace PlatformJobsApi.Controllers
                 if (!ok) return NotFound();
                 return NoContent();
             }
-            catch (ArgumentException ex) { return BadRequest(ex.Message); }
-            catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+            catch (ArgumentException ex) { return BadRequest(SafeErrors.Message(ex, HttpContext)); }
+            catch (InvalidOperationException ex) { return BadRequest(SafeErrors.Message(ex, HttpContext)); }
             catch (UnauthorizedAccessException) { return Forbid(); }
         }
 
@@ -114,8 +115,8 @@ namespace PlatformJobsApi.Controllers
                 if (!ok) return NotFound();
                 return NoContent();
             }
-            catch (ArgumentException ex) { return BadRequest(ex.Message); }
-            catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+            catch (ArgumentException ex) { return BadRequest(SafeErrors.Message(ex, HttpContext)); }
+            catch (InvalidOperationException ex) { return BadRequest(SafeErrors.Message(ex, HttpContext)); }
             catch (UnauthorizedAccessException) { return Forbid(); }
         }
 
@@ -195,7 +196,7 @@ namespace PlatformJobsApi.Controllers
             var roles = await _roleService.GetCompanyAssignableRolesAsync(companyId, userId.Value);
             return Ok(ApiResponse<List<RoleOptionDto>>.Ok(roles.ToList()));
         }
-
+        [EnableRateLimiting("upload")]
         [HttpPost("{companyId:int}/logo")]
         [Authorize(Policy = "CompanyManagerOnly")]
         [Consumes("multipart/form-data")]
@@ -217,7 +218,7 @@ namespace PlatformJobsApi.Controllers
 
                 return Ok(ApiResponse<CompanyDetailDto>.Ok(updated, "Logo updated"));
             }
-            catch (ArgumentException ex) { return BadRequest(ApiResponse<CompanyDetailDto>.Fail(ex.Message)); }
+            catch (ArgumentException ex) { return BadRequest(ApiResponse<CompanyDetailDto>.Fail(SafeErrors.Message(ex, HttpContext))); }
             catch (UnauthorizedAccessException) { return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<CompanyDetailDto>.Fail("Forbidden")); }
         }
 
@@ -245,6 +246,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (Exception ex)
             {
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     new { message = "حدث خطأ في الخادم" });
             }
@@ -285,6 +287,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (Exception ex)
             {
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     ApiResponse<List<CompanyJobDto>>.Fail("حدث خطأ في الخادم"));
             }
@@ -306,6 +309,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (Exception ex)
             {
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     ApiResponse<CompanyRatingStatsDto>.Fail("حدث خطأ في الخادم"));
             }
@@ -330,6 +334,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (Exception ex)
             {
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     ApiResponse<List<CompanyReviewDto>>.Fail("حدث خطأ في الخادم"));
             }
@@ -365,6 +370,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (Exception ex)
             {
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     new ApiResponse<CompanyReviewDto>
                     {
@@ -404,6 +410,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (Exception ex)
             {
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     new ApiResponse<CompanyReviewDto>
                     {
@@ -439,6 +446,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (Exception ex)
             {
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     new ApiResponse<bool>
                     {
@@ -473,6 +481,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (Exception ex)
             {
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     ApiResponse<CompanyReviewDto>.Fail("حدث خطأ في الخادم"));
             }
@@ -494,6 +503,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (Exception ex)
             {
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     ApiResponse<decimal>.Fail("حدث خطأ في الخادم"));
             }

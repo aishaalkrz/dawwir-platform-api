@@ -54,15 +54,16 @@ namespace PlatformJobsApi.Controllers
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Unauthorized(ApiResponse<string>.Fail(ex.Message));
+                return Unauthorized(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext)));
             }
             catch (ArgumentException ex)
             {
-                return BadRequest(ApiResponse<string>.Fail(ex.Message));
+                return BadRequest(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext)));
             }
             catch (Exception ex)
             {
-                return StatusCode(500, ApiResponse<string>.Fail("Something went wrong: " + ex.Message));
+                SafeErrors.Log(HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("SafeErrors"), ex, HttpContext);
+                return StatusCode(500, ApiResponse<string>.Fail("Unexpected server error."));
             }
         }
 
@@ -117,7 +118,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Unauthorized(ApiResponse<string>.Fail(ex.Message));
+                return Unauthorized(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext)));
             }
         }
 
@@ -139,7 +140,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Unauthorized(ApiResponse<string>.Fail(ex.Message));
+                return Unauthorized(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext)));
             }
         }
 
@@ -161,7 +162,7 @@ namespace PlatformJobsApi.Controllers
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Unauthorized(ApiResponse<string>.Fail(ex.Message));
+                return Unauthorized(ApiResponse<string>.Fail(SafeErrors.Message(ex, HttpContext)));
             }
         }
 

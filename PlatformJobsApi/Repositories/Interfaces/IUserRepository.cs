@@ -12,7 +12,7 @@ namespace PlatformJobsApi.Repositories.Interfaces
         Task<bool> DeactivateAsync(int userId, int? actorUserId = null, string? ip = null, string? sessionId = null);
 
         // (اختياري) حذف فعلي
-        Task HardDeleteAsync(int userId , int? actorUserId = null);
+        Task HardDeleteAsync(int userId, int? actorUserId = null, string? reason = null);
         Task UpdateAsync(User user);
 
         Task<User?> GetByIdAsync(int userId);

@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using PlatformJobsApi.Services.Files;
+using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.DTOs.Auth.Login; // لاستخدام RoleDto في التحقق
 using PlatformJobsApi.DTOs.Common;
 using PlatformJobsApi.DTOs.Companies;
@@ -215,6 +216,10 @@ namespace PlatformJobsApi.Services
             if (!string.Equals(role.RoleScope, "Company", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Role must be a Company-scoped role (e.g., HR or Recruiter).");
 
+            if (string.Equals(role.RoleName, "Owner", StringComparison.OrdinalIgnoreCase) &&
+                !await HasCompanyRoleAsync(actorUserId, companyId, "Owner"))
+                throw new UnauthorizedAccessException("Only an Owner can assign the Owner role.");
+
             // منع التكرار: هل العضو موجود أصلًا في هذه الشركة؟
             var alreadyMember = await _companyUserRepository
                 .QueryCompanyUsers(companyId)
@@ -308,10 +313,6 @@ namespace PlatformJobsApi.Services
             if (!string.Equals(newRole.RoleScope, "Company", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Role must be a Company-scoped role.");
 
-            // لا شيء تغيّر
-            if (target.RoleId == newRole.RoleId)
-                return true;
-
             // 4) قواعد Owner
             bool targetIsOwner = string.Equals(target.Role?.RoleName, "Owner", StringComparison.OrdinalIgnoreCase);
             bool newRoleIsOwner = string.Equals(newRole.RoleName, "Owner", StringComparison.OrdinalIgnoreCase);
@@ -320,6 +321,9 @@ namespace PlatformJobsApi.Services
             // ترقية إلى Owner مسموحة فقط للـ Owner
             if (newRoleIsOwner && !actorIsOwner)
                 throw new UnauthorizedAccessException("Only an Owner can assign the Owner role.");
+
+            if (target.RoleId == newRole.RoleId)
+                return true;
 
             // منع إزالة آخر Owner
             if (targetIsOwner && !newRoleIsOwner)
@@ -440,12 +444,13 @@ namespace PlatformJobsApi.Services
             Directory.CreateDirectory(folder);
 
             // اسم ملف فريد
-            var fileName = $"{Guid.NewGuid():N}{ext}";
+            var validatedImage = FileContentValidator.Image(await FileContentValidator.ReadAsync(file, maxSize), ext);
+            var fileName = $"{Guid.NewGuid():N}.png";
             var fullPath = Path.Combine(folder, fileName);
 
             // حفظ الملف
             using (var stream = System.IO.File.Create(fullPath))
-                await file.CopyToAsync(stream);
+                await stream.WriteAsync(validatedImage);
 
             // مسار نسبي يمكن عرضه مباشرة عبر StaticFiles
             var relativeUrl = $"/uploads/logos/{fileName}";
@@ -616,7 +621,7 @@ namespace PlatformJobsApi.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "خطأ أثناء إضافة التقييم للشركة {CompanyId}", reviewDto.CompanyId);
+                PlatformJobsApi.Helpers.SafeErrors.Log(_logger, ex);
                 return new ApiResponse<CompanyReviewDto>
                 {
                     Success = false,
@@ -674,7 +679,7 @@ namespace PlatformJobsApi.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "خطأ أثناء تحديث التقييم {ReviewId}", reviewDto.ReviewId);
+                PlatformJobsApi.Helpers.SafeErrors.Log(_logger, ex);
                 return new ApiResponse<CompanyReviewDto>
                 {
                     Success = false,
@@ -718,7 +723,7 @@ namespace PlatformJobsApi.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "خطأ أثناء حذف التقييم {ReviewId}", reviewId);
+                PlatformJobsApi.Helpers.SafeErrors.Log(_logger, ex);
                 return new ApiResponse<bool>
                 {
                     Success = false,

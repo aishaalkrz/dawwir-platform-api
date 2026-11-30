@@ -1,3 +1,4 @@
+﻿using PlatformJobsApi.Services.Files;
 using Microsoft.EntityFrameworkCore;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Orders;
@@ -7,6 +8,7 @@ using PlatformJobsApi.Services.Interfaces;
 
 public class OrderService : IOrderService
 {
+    private readonly ProfileFileStore _files;
     private readonly IOrderRepository _orderRepo;
     private readonly PlatformJobsContext _db;
     private readonly INotificationService _notificationService;
@@ -16,12 +18,13 @@ public class OrderService : IOrderService
         IOrderRepository orderRepo,
         PlatformJobsContext db,
         INotificationService notificationService,
-        IProfileCompletenessService completeness)
+        IProfileCompletenessService completeness, ProfileFileStore files)
     {
         _orderRepo = orderRepo;
         _db = db;
         _notificationService = notificationService;
         _completeness = completeness;
+        _files = files;
     }
 
     // ==============================
@@ -30,6 +33,9 @@ public class OrderService : IOrderService
     public async Task<OrderDetailDto> SubmitOrderAsync(int userId, CreateOrderRequestDto dto)
     {
 
+        if (!string.IsNullOrEmpty(dto.ResumePath) &&
+            (!_files.Owns(userId, dto.ResumePath) || !_files.Exists(userId, dto.ResumePath)))
+            throw new ArgumentException("Invalid or unowned resume identifier. Upload a new resume first.");
         await _completeness.EnsureCanApplyAsync(userId);
 
         if (await _orderRepo.HasAppliedAsync(userId, dto.JobId))
@@ -85,8 +91,8 @@ public class OrderService : IOrderService
     // ==============================
     // 2) قراءات
     // ==============================
-    public Task<OrderDetailDto?> GetOrderDetailAsync(int orderId) =>
-        _orderRepo.GetOrderDetailDtoByIdAsync(orderId);
+    public Task<OrderDetailDto?> GetOrderDetailAsync(int orderId, int actorUserId) =>
+        _orderRepo.GetOrderDetailDtoByIdAsync(orderId, actorUserId);
 
     public Task<List<OrderSummaryDto>> GetUserSummariesAsync(int userId) =>
         _orderRepo.GetUserOrderSummariesAsync(userId);
@@ -126,64 +132,31 @@ public class OrderService : IOrderService
 
     public async Task<bool> MarkHiredAsync(int companyId, int orderId, int actorUserId, int hiredForJobId, string? note = null)
     {
-        // نجعل التحديثات الذرّية قدر الإمكان
-        await using var tx = await _db.Database.BeginTransactionAsync();
+        // The existing application-manager role set; claims alone cannot authorize hiring.
+        var canManage = await _db.CompanyUsers.AnyAsync(c => c.CompanyId == companyId &&
+            c.UserId == actorUserId && c.User.IsActive && c.Role.RoleScope == "Company" &&
+            (c.Role.RoleName == "Owner" || c.Role.RoleName == "HR" || c.Role.RoleName == "Recruiter"));
+        if (!canManage) throw new UnauthorizedAccessException("Current company membership required.");
 
         var order = await LoadOwnedOrderAsync(companyId, orderId);
         if (order == null) return false;
-
-        // تحقق أن الوظيفة التي سيوظَّف عليها تنتمي لنفس الشركة
         var hiredJob = await _db.Jobs.AsNoTracking().FirstOrDefaultAsync(j => j.JobId == hiredForJobId);
         if (hiredJob == null || hiredJob.CompanyId != companyId)
             throw new InvalidOperationException("Hired job not found or belongs to another company.");
 
-        // 1) تحديث حالة الطلب
-        order.HiredForJobId = hiredForJobId; // إن وُجد هذا الحقل في الـ Order
+        // Hiring updates the application only. Employee management is a separate workflow.
+        // Join a caller-owned transaction (e.g. a rolled-back integration fixture) when present.
+        await using var tx = _db.Database.CurrentTransaction == null
+            ? await _db.Database.BeginTransactionAsync() : null;
+
+        order.HiredForJobId = hiredForJobId;
         order.HiredAt = DateTimeOffset.UtcNow;
         if (!string.IsNullOrWhiteSpace(note)) order.Note = note;
         order.OrderStatus = OrderStatuses.Hired;
-
+        // Preserve transactional application changes and notification persistence.
         await _db.SaveChangesAsync();
-
-        // 2) إضافة المستخدم إلى فريق الشركة إن لم يكن عضوًا
-        var alreadyMember = await _db.CompanyUsers
-            .AnyAsync(cu => cu.CompanyId == companyId && cu.UserId == order.UserId);
-
-        if (!alreadyMember)
-        {
-            // نحاول الحصول على دور "Employee"
-            var roleId = await _db.Roles
-                .Where(r =>  r.RoleName == "Employee")
-                .Select(r => (int?)r.RoleId)
-                .FirstOrDefaultAsync();
-
-            if (roleId is null)
-            {
-                // fallback: أول دور متاح للشركة
-                roleId = await _db.Roles
-                    .OrderBy(r => r.RoleId)
-                    .Select(r => (int?)r.RoleId)
-                    .FirstOrDefaultAsync();
-
-                if (roleId is null)
-                    throw new InvalidOperationException("NO_COMPANY_ROLE_DEFINED");
-            }
-
-            var cu = new CompanyUser
-            {
-                CompanyId = companyId,
-                UserId = order.UserId,
-                RoleId = roleId.Value,
-            };
-
-            _db.CompanyUsers.Add(cu);
-            await _db.SaveChangesAsync();
-        }
-
-        // 3) إشعار المتقدّم
         await _notificationService.NotifyApplicationStatusChangedAsync(order, OrderStatuses.Hired, actorUserId);
-
-        await tx.CommitAsync();
+        if (tx != null) await tx.CommitAsync();
         return true;
     }
 

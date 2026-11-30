@@ -385,6 +385,10 @@ public partial class PlatformJobsContext : DbContext
                 .HasMaxLength(50)
                 .HasDefaultValue("Not Required")
                 .HasColumnName("national_status");
+            entity.Property(e => e.SecurityStamp)
+                .HasColumnName("security_stamp")
+                .HasDefaultValueSql("NEWID()")
+                .IsConcurrencyToken();
             entity.Property(e => e.PasswordHash)
                 .HasMaxLength(255)
                 .HasColumnName("password_hash");

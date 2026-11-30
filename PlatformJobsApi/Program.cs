@@ -8,6 +8,7 @@ using Microsoft.OpenApi.Models;
 using PlatformJobsApi.Auth;
 using PlatformJobsApi.Data;
 using PlatformJobsApi.DTOs.Admin;
+using PlatformJobsApi.Helpers;
 using PlatformJobsApi.Hubs;
 using PlatformJobsApi.Middlewares;
 using PlatformJobsApi.Repositories;
@@ -15,6 +16,7 @@ using PlatformJobsApi.Repositories.Interfaces;
 using PlatformJobsApi.Services;
 using PlatformJobsApi.Services.Auth;
 using PlatformJobsApi.Services.Auth.Interfaces;
+using PlatformJobsApi.Services.Files;
 using PlatformJobsApi.Services.Interfaces;
 using PlatformJobsApi.Services.Realtime;
 using System.IdentityModel.Tokens.Jwt;
@@ -36,7 +38,10 @@ if (args.Length > 0 && args[0].StartsWith("provision", StringComparison.OrdinalI
 var builder = WebApplication.CreateBuilder(args);
 
 // ================ Controllers ================
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddSafeModelState();
+
+builder.Services.AddSecurityRateLimits(builder.Configuration);
 
 // ================ CORS ================
 builder.Services.AddCors(options =>
@@ -87,6 +92,8 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.MapInboundClaims = false;
+        options.IncludeErrorDetails = false;
         var keyStr = builder.Configuration["Jwt:Key"]
             ?? throw new InvalidOperationException("JWT Key is missing (Jwt:Key).");
 
@@ -107,6 +114,8 @@ builder.Services
         // السماح بتمرير التوكن عبر query لاتصال SignalR
         options.Events = new JwtBearerEvents
         {
+            OnTokenValidated = context => context.HttpContext.RequestServices
+                .GetRequiredService<AccountTokenValidator>().ValidateAsync(context),
             OnMessageReceived = context =>
             {
                 var path = context.HttpContext.Request.Path;
@@ -145,13 +154,18 @@ builder.Services.AddDbContext<PlatformJobsContext>(options =>
 
 // ================ SignalR ================
 builder.Services.AddSignalR();
+builder.Services.AddSingleton<NotificationConnections>();
+builder.Services.AddScoped<ProtectedNotificationSender>();
 
 // ================ Repos & Services ================
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
+builder.Services.AddScoped<AccountTokenValidator>();
 builder.Services.AddScoped<IJobService, JobService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IUserProfileService, UserProfileService>();
+builder.Services.AddScoped<ProfileFileStore>();
+builder.Services.AddScoped<ProfileAccess>();
 builder.Services.AddScoped<ICompanyService, CompanyService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<ISkillService, SkillService>();
@@ -209,12 +223,15 @@ if (app.Environment.IsDevelopment())
 }
 app.UseMiddleware<ExceptionMiddleware>();
 app.UseHttpsRedirection();
+// Legacy private resumes remain on disk, but are never served as public static files.
+app.Use(ProfileFileStore.BlockLegacyStaticAccess);
 app.UseStaticFiles();
 app.UseRouting();
 
 app.UseCors("AllowFrontend");
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // app.UseGlobalExceptionHandler();
@@ -222,6 +239,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 // SignalR
-app.MapHub<NotificationsHub>("/hubs/notifications");
+app.MapHub<NotificationsHub>("/hubs/notifications", options => options.CloseOnAuthenticationExpiration = true);
 
 app.Run();

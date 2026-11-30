@@ -81,10 +81,14 @@ public class OrderRepository : IOrderRepository
                       .AsEnumerable());
 
     // -------- إسقاطات DTO --------
-    public async Task<OrderDetailDto?> GetOrderDetailDtoByIdAsync(int orderId)
+    public async Task<OrderDetailDto?> GetOrderDetailDtoByIdAsync(int orderId, int actorUserId)
     {
         return await _db.Orders
-            .Where(o => o.OrderId == orderId)
+            .Where(o => o.OrderId == orderId &&
+                _db.Users.Any(u => u.UserId == actorUserId && u.IsActive) &&
+                (o.UserId == actorUserId || _db.CompanyUsers.Any(c => c.UserId == actorUserId &&
+                    c.CompanyId == o.CompanyId && c.Role.RoleScope == "Company" &&
+                    (c.Role.RoleName == "Owner" || c.Role.RoleName == "HR" || c.Role.RoleName == "Recruiter"))))
             .Select(o => new OrderDetailDto
             {
                 OrderId = o.OrderId,
@@ -96,7 +100,7 @@ public class OrderRepository : IOrderRepository
                 OrderStatus = o.OrderStatus,
                 CoverLetter = o.CoverLetter,
                 InterviewAt = o.InterviewAt,
-                Note = o.Note,
+                Note = o.UserId == actorUserId ? null : o.Note,
                 HiredAt = o.HiredAt,
                 HiredForJobId = o.HiredForJobId,
                 JobTitle = o.Job.Title,
