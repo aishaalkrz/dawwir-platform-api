@@ -17,3 +17,48 @@ appsettings.Local.json
 # Others
 *.log
 *.vsidx
+
+# User-generated uploads
+/PlatformJobsApi/wwwroot/uploads/
+
+# Local secrets and private signing/client-key material (examples contain placeholders only)
+.env
+.env.*
+!.env.example
+!.env.template
+secrets.json
+secrets.*.json
+!secrets.example.json
+*.pfx
+*.p12
+*.key
+*.pem
+
+# Disposable verification artifacts; retain source tests and documentation
+/tmp/
+/temp/
+/artifacts/
+/TestResults/
+/test-results/
+/playwright-report/
+/dw*-build/
+/dw*-tests/
+/dw*-stage/
+/dawwir-dw*/
+
+# Local database copies/backups
+/backups/
+/database-backups/
+*.bak
+*.mdf
+*.ldf
+
+# Runtime uploads/private documents: ignoring does not untrack existing files
+/PlatformJobsApi/uploads/
+/PlatformJobsApi/App_Data/
+/uploads/
+/private-resumes/
+
+# Environment-specific server overrides must not contain tracked secrets
+appsettings.*.json
+!appsettings.*.example.json
